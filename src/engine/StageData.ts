@@ -11,7 +11,7 @@ export interface StageConfig {
   midgroundUrl: string;
   floorUrl: string;
   bgmKey: BgmKey;
-  particleTheme: 'sakura' | 'cyber';
+  particleTheme: 'sakura' | 'cyber' | 'golden';
 }
 
 export const STAGES: Record<StageId, StageConfig> = {
@@ -39,6 +39,18 @@ export const STAGES: Record<StageId, StageConfig> = {
     bgmKey: 'bgm_battle_2',
     particleTheme: 'cyber',
   },
+  sanctum: {
+    id: 'sanctum',
+    nameZh: '圣辉穹顶圣殿',
+    nameEn: 'GOLDEN ASTRAL SANCTUM',
+    subtitleZh: '极光彩窗穹顶',
+    accentColor: '#f59e0b',
+    skyUrl: '/assets/images/stage3_sky.png',
+    midgroundUrl: '/assets/images/stage3_midground.png',
+    floorUrl: '/assets/images/stage3_floor.png',
+    bgmKey: 'bgm_battle_3',
+    particleTheme: 'golden',
+  },
 };
 
-export const STAGE_ORDER: StageId[] = ['shrine', 'skybridge'];
+export const STAGE_ORDER: StageId[] = ['shrine', 'skybridge', 'sanctum'];

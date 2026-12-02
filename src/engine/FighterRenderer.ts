@@ -25,6 +25,8 @@ export class FighterRenderer {
     lia: { meta: {}, p1: {}, p2: {}, ready: false },
     enka: { meta: {}, p1: {}, p2: {}, ready: false },
     kirisame: { meta: {}, p1: {}, p2: {}, ready: false },
+    shione: { meta: {}, p1: {}, p2: {}, ready: false },
+    serena: { meta: {}, p1: {}, p2: {}, ready: false },
   };
   private requiredChars: CharacterId[];
   private flashCanvas: HTMLCanvasElement;

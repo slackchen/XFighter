@@ -323,12 +323,12 @@ export function MoveListModal({
         <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '66% 34%', minHeight: 0 }}>
           {/* Left: Move List */}
           <div style={{ display: 'flex', flexDirection: 'column', padding: '0.95cqw 1.4cqw', borderRight: '1px solid rgba(255,255,255,0.1)', minHeight: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.45cqw', marginBottom: '0.7cqw' }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.35cqw', marginBottom: '0.65cqw' }}>
               <span
                 style={{
                   fontFamily: 'var(--font-tech)',
-                  fontSize: '0.68cqw',
-                  padding: '0.2cqw 0.45cqw',
+                  fontSize: '0.64cqw',
+                  padding: '0.18cqw 0.4cqw',
                   background: 'rgba(255,255,255,0.08)',
                   border: '1px solid rgba(255,255,255,0.18)',
                   color: '#ffd466',
@@ -354,19 +354,19 @@ export function MoveListModal({
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '0.45cqw',
-                      padding: '0.38cqw 0.72cqw',
+                      gap: '0.35cqw',
+                      padding: '0.32cqw 0.56cqw',
                       background: active ? `${prof.accentColor}33` : 'rgba(255,255,255,0.05)',
                       border: `2px solid ${active ? prof.accentColor : 'rgba(255,255,255,0.15)'}`,
                       color: '#fff',
-                      fontSize: '0.78cqw',
+                      fontSize: '0.73cqw',
                       fontWeight: 900,
                       cursor: 'pointer',
                     }}
                   >
                     <span>{prof.nameZh}</span>
                     {badge && (
-                      <span style={{ fontSize: '0.66cqw', padding: '0.08cqw 0.36cqw', background: prof.accentColor, color: '#080912' }}>
+                      <span style={{ fontSize: '0.62cqw', padding: '0.06cqw 0.3cqw', background: prof.accentColor, color: '#080912' }}>
                         {badge}
                       </span>
                     )}
@@ -376,8 +376,8 @@ export function MoveListModal({
               <span
                 style={{
                   fontFamily: 'var(--font-tech)',
-                  fontSize: '0.68cqw',
-                  padding: '0.2cqw 0.45cqw',
+                  fontSize: '0.64cqw',
+                  padding: '0.18cqw 0.4cqw',
                   background: 'rgba(255,255,255,0.08)',
                   border: '1px solid rgba(255,255,255,0.18)',
                   color: '#ffd466',

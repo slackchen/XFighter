@@ -442,11 +442,21 @@ def generate_character_combat(char_id: str) -> None:
             lu_l = (278, 385, 500, 200)
             he_l = (315, 425, 558, 196)
             cr_l = (255, 360, 456, 179)
-        else:
+        elif char_id == "kirisame":
             st_l = (242, 326, 423, 207)
             lu_l = (268, 365, 474, 204)
             he_l = (306, 408, 532, 178)
             cr_l = (216, 302, 376, 207)
+        elif char_id == "shione":
+            st_l = (255, 362, 470, 180)
+            lu_l = (232, 315, 401, 240)
+            he_l = (290, 402, 520, 145)
+            cr_l = (232, 330, 418, 180)
+        else:
+            st_l = (270, 378, 492, 228)
+            lu_l = (278, 385, 500, 260)
+            he_l = (306, 420, 540, 265)
+            cr_l = (245, 345, 438, 228)
 
         poses["atk_windup"] = drop_and_lean_grounded(
             stance_im, st_ax, st_ay, *st_l,

@@ -335,6 +335,11 @@ export class Fighter {
 
     if (!this.isGrounded) {
       if (input.specialPressed) return { moveId: 'special_3', tier: shortcutTier };
+      const anyAirAtk = input.lightPressed || input.mediumPressed || input.heavyPressed;
+      if (anyAirAtk && this.profile.inputStyle === 'paladin' && input.motion63214) {
+        const motionTier: SpecialTier = input.heavyPressed ? 'heavy' : input.mediumPressed ? 'medium' : 'light';
+        return { moveId: 'special_3', tier: motionTier };
+      }
       if (input.heavyPressed) return { moveId: 'jH', tier: 'heavy' };
       if (input.mediumPressed) return { moveId: 'jM', tier: 'medium' };
       if (input.lightPressed) return { moveId: 'jL', tier: 'light' };
@@ -363,6 +368,14 @@ export class Fighter {
         if (input.motion22) return { moveId: 'special_2', tier: motionTier };
         if (input.motion66) return { moveId: 'special_1', tier: motionTier };
         if (input.motion44) return { moveId: 'special_3', tier: motionTier };
+      } else if (style === 'frost_zone') {
+        if (input.motion28Charge) return { moveId: 'special_2', tier: motionTier };
+        if (input.motion46) return { moveId: 'special_1', tier: motionTier };
+        if (input.motion64) return { moveId: 'special_3', tier: motionTier };
+      } else if (style === 'paladin') {
+        if (input.motion41236) return { moveId: 'special_2', tier: motionTier };
+        if (input.motion63214) return { moveId: 'special_3', tier: motionTier };
+        if (input.motion28) return { moveId: 'special_1', tier: motionTier };
       }
     }
 

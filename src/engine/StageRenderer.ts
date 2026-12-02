@@ -13,7 +13,7 @@ interface AmbientPetal {
   rot: number;
   vRot: number;
   depth: number; // <1 mid, >1 foreground
-  hue: 'sakura' | 'astral' | 'cyber_cyan' | 'cyber_violet';
+  hue: 'sakura' | 'astral' | 'cyber_cyan' | 'cyber_violet' | 'golden_feather' | 'sun_mote';
 }
 
 export class StageRenderer {
@@ -41,17 +41,32 @@ export class StageRenderer {
     this.floorImg.src = cfg.floorUrl;
 
     const isCyber = cfg.particleTheme === 'cyber';
+    const isGolden = cfg.particleTheme === 'golden';
     for (let i = 0; i < 54; i++) {
       this.petals.push({
         x: Math.random() * STAGE_WIDTH,
         y: Math.random() * (GROUND_Y + 120),
-        vx: isCyber ? (i % 2 === 0 ? 0.5 : -0.5) * (0.6 + Math.random()) : -1.4 - Math.random() * 2.2,
-        vy: isCyber ? -(0.8 + Math.random() * 1.4) : 1.1 + Math.random() * 1.9,
+        vx: isCyber
+          ? (i % 2 === 0 ? 0.5 : -0.5) * (0.6 + Math.random())
+          : isGolden
+          ? 0.9 + Math.random() * 1.4
+          : -1.4 - Math.random() * 2.2,
+        vy: isCyber ? -(0.8 + Math.random() * 1.4) : isGolden ? 0.7 + Math.random() * 1.1 : 1.1 + Math.random() * 1.9,
         size: 7 + Math.random() * 11,
         rot: Math.random() * Math.PI * 2,
         vRot: (Math.random() - 0.5) * 0.08,
         depth: i < 36 ? 0.65 : 1.32,
-        hue: isCyber ? (i % 3 === 0 ? 'cyber_violet' : 'cyber_cyan') : i % 4 === 0 ? 'astral' : 'sakura',
+        hue: isCyber
+          ? i % 3 === 0
+            ? 'cyber_violet'
+            : 'cyber_cyan'
+          : isGolden
+          ? i % 3 === 0
+            ? 'sun_mote'
+            : 'golden_feather'
+          : i % 4 === 0
+          ? 'astral'
+          : 'sakura',
       });
     }
   }
@@ -62,7 +77,9 @@ export class StageRenderer {
 
   update(): void {
     this.tick++;
-    const isCyber = STAGES[this.stageId].particleTheme === 'cyber';
+    const theme = STAGES[this.stageId].particleTheme;
+    const isCyber = theme === 'cyber';
+    const isGolden = theme === 'golden';
     for (const p of this.petals) {
       p.x += p.vx * p.depth + Math.sin(this.tick * 0.03 + p.y * 0.01) * (isCyber ? 0.35 : 0.7);
       p.y += p.vy * p.depth;
@@ -75,10 +92,12 @@ export class StageRenderer {
       } else {
         if (p.y > GROUND_Y + 150) {
           p.y = -40;
-          p.x = Math.random() * (STAGE_WIDTH + 300);
+          p.x = Math.random() * (STAGE_WIDTH + 300) - (isGolden ? 200 : 0);
         }
         if (p.x < -80) {
           p.x = STAGE_WIDTH + 80;
+        } else if (p.x > STAGE_WIDTH + 80) {
+          p.x = -80;
         }
       }
     }
@@ -106,14 +125,25 @@ export class StageRenderer {
       const sy = (LOGICAL_HEIGHT - drawH) * 0.5 - camYOffset * 0.12 + camera.shakeOffsetY * 0.15;
       ctx.drawImage(this.skyImg, sx, sy, drawW, drawH);
 
-      // Pulsing Crimson Moon / Orbital Ring atmospheric bloom
+      // Pulsing Crimson Moon / Orbital Ring / Golden Halo atmospheric bloom
       const moonX = sx + drawW * 0.5;
-      const moonY = sy + drawH * (this.stageId === 'skybridge' ? 0.32 : 0.25);
+      const moonY = sy + drawH * (this.stageId === 'skybridge' ? 0.32 : this.stageId === 'sanctum' ? 0.24 : 0.25);
       const pulse = 0.24 + Math.sin(this.tick * 0.035) * 0.05;
-      const moonGrad = ctx.createRadialGradient(moonX, moonY, 30, moonX, moonY, this.stageId === 'skybridge' ? 520 : 440);
+      const moonGrad = ctx.createRadialGradient(
+        moonX,
+        moonY,
+        30,
+        moonX,
+        moonY,
+        this.stageId === 'skybridge' ? 520 : this.stageId === 'sanctum' ? 540 : 440
+      );
       if (this.stageId === 'skybridge') {
         moonGrad.addColorStop(0, `rgba(56, 189, 248, ${pulse * 0.85})`);
         moonGrad.addColorStop(0.5, `rgba(168, 85, 247, ${pulse * 0.42})`);
+        moonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else if (this.stageId === 'sanctum') {
+        moonGrad.addColorStop(0, `rgba(255, 212, 102, ${pulse * 0.92})`);
+        moonGrad.addColorStop(0.5, `rgba(245, 158, 11, ${pulse * 0.45})`);
         moonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       } else {
         moonGrad.addColorStop(0, `rgba(255, 110, 120, ${pulse})`);
@@ -147,6 +177,9 @@ export class StageRenderer {
       if (this.stageId === 'skybridge') {
         lg.addColorStop(0, `rgba(56, 189, 248, ${glowAlpha * 0.85})`);
         lg.addColorStop(1, 'rgba(139, 92, 246, 0)');
+      } else if (this.stageId === 'sanctum') {
+        lg.addColorStop(0, `rgba(251, 191, 36, ${glowAlpha * 0.9})`);
+        lg.addColorStop(1, 'rgba(245, 158, 11, 0)');
       } else {
         lg.addColorStop(0, `rgba(255, 195, 90, ${glowAlpha})`);
         lg.addColorStop(1, 'rgba(255, 140, 40, 0)');
@@ -232,14 +265,23 @@ export class StageRenderer {
     horizonGlow.addColorStop(0, 'rgba(14, 15, 34, 0.92)');
     horizonGlow.addColorStop(
       0.32,
-      this.stageId === 'skybridge' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(255, 110, 145, 0.18)'
+      this.stageId === 'skybridge'
+        ? 'rgba(56, 189, 248, 0.24)'
+        : this.stageId === 'sanctum'
+        ? 'rgba(245, 158, 11, 0.24)'
+        : 'rgba(255, 110, 145, 0.18)'
     );
     horizonGlow.addColorStop(1, 'rgba(14, 15, 34, 0)');
     ctx.fillStyle = horizonGlow;
     ctx.fillRect(-400, floorTop - 16, STAGE_WIDTH + 800, 96);
 
-    // Subtle sacred / cyber duel ring under center stage
-    ctx.strokeStyle = this.stageId === 'skybridge' ? 'rgba(56, 189, 248, 0.28)' : 'rgba(255, 200, 120, 0.18)';
+    // Subtle sacred / cyber / golden duel ring under center stage
+    ctx.strokeStyle =
+      this.stageId === 'skybridge'
+        ? 'rgba(56, 189, 248, 0.28)'
+        : this.stageId === 'sanctum'
+        ? 'rgba(255, 212, 102, 0.28)'
+        : 'rgba(255, 200, 120, 0.18)';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.ellipse(STAGE_WIDTH * 0.5, GROUND_Y + 12, 620, 56, 0, 0, Math.PI * 2);
@@ -312,6 +354,22 @@ export class StageRenderer {
         ctx.lineTo(0, p.size * 0.52);
         ctx.lineTo(-p.size * 0.42, 0);
         ctx.closePath();
+        ctx.fill();
+      } else if (p.hue === 'golden_feather') {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#fde047';
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 1.05, p.size * 0.28, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.hue === 'sun_mote') {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#fef08a';
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.36, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.globalCompositeOperation = 'lighter';

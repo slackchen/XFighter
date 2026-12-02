@@ -161,7 +161,7 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
           } else if (code === 'KeyD' || code === 'ArrowRight') {
             toggleP1Char(stepChar(p1Char, 1));
           } else if (code === 'KeyW' || code === 'ArrowUp' || code === 'KeyS' || code === 'ArrowDown') {
-            toggleP1Char(stepChar(p1Char, 2));
+            toggleP1Char(stepChar(p1Char, 3));
           } else if ((code === 'KeyU' || code === 'Tab') && !e.repeat) {
             setP1Pal((p) => (p === 1 ? 2 : 1));
             audioManager.playSfx('ui_move', -0.4, 0.8);
@@ -179,7 +179,7 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
           } else if (code === 'KeyD' || code === 'ArrowRight') {
             toggleP2Char(stepChar(p2Char, 1));
           } else if (code === 'KeyW' || code === 'ArrowUp' || code === 'KeyS' || code === 'ArrowDown') {
-            toggleP2Char(stepChar(p2Char, 2));
+            toggleP2Char(stepChar(p2Char, 3));
           } else if ((code === 'KeyU' || code === 'Tab') && !e.repeat) {
             setP2Pal((p) => (p === 1 ? 2 : 1));
             audioManager.playSfx('ui_move', 0.4, 0.8);
@@ -256,7 +256,7 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
         } else if (code === 'KeyD') {
           toggleP1Char(stepChar(p1Char, 1));
         } else if (code === 'KeyW' || code === 'KeyS') {
-          toggleP1Char(stepChar(p1Char, 2));
+          toggleP1Char(stepChar(p1Char, 3));
         } else if (code === 'KeyU' && !e.repeat) {
           setP1Pal((p) => (p === 1 ? 2 : 1));
           audioManager.playSfx('ui_move', -0.4, 0.8);
@@ -276,7 +276,7 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
         } else if (code === 'ArrowRight') {
           toggleP2Char(stepChar(p2Char, 1));
         } else if (code === 'ArrowUp' || code === 'ArrowDown') {
-          toggleP2Char(stepChar(p2Char, 2));
+          toggleP2Char(stepChar(p2Char, 3));
         } else if ((code === 'Numpad4' || code === 'Semicolon') && !e.repeat) {
           setP2Pal((p) => (p === 1 ? 2 : 1));
           audioManager.playSfx('ui_move', 0.4, 0.8);
@@ -460,7 +460,7 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
           position: 'relative',
           zIndex: 5,
           display: 'grid',
-          gridTemplateColumns: '1fr 27% 1fr',
+          gridTemplateColumns: '1fr 31% 1fr',
           height: '87%',
           padding: '0 2.5%',
           alignItems: 'center',
@@ -651,8 +651,8 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: '0.45cqw',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: '0.36cqw',
                 width: '100%',
               }}
             >
@@ -667,20 +667,20 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
                       position: 'relative',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '0.35cqw',
-                      padding: '0.42cqw 0.48cqw',
+                      gap: '0.28cqw',
+                      padding: '0.34cqw 0.36cqw',
                       background: 'rgba(12, 14, 32, 0.9)',
                       border: `2px solid ${isP1 || isP2 ? prof.accentColor : 'rgba(255,255,255,0.16)'}`,
-                      boxShadow: isP1 || isP2 ? `0 0 16px ${prof.accentColor}44` : 'none',
+                      boxShadow: isP1 || isP2 ? `0 0 14px ${prof.accentColor}44` : 'none',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45cqw' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.34cqw' }}>
                       <img
                         src={`/assets/images/${cid}_hud.png`}
                         alt={prof.nameZh}
                         style={{
-                          width: '2.9cqw',
-                          height: '2.9cqw',
+                          width: '2.35cqw',
+                          height: '2.35cqw',
                           objectFit: 'cover',
                           background: `radial-gradient(circle, ${prof.accentColor}44, #0a0b18)`,
                           border: `1px solid ${prof.accentColor}88`,
@@ -688,23 +688,23 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
                         }}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '0.84cqw', fontWeight: 900, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: '0.73cqw', fontWeight: 900, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {prof.nameZh}
                         </div>
-                        <div style={{ fontSize: '0.54cqw', color: '#94a3b8', fontFamily: 'var(--font-tech)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: '0.48cqw', color: '#94a3b8', fontFamily: 'var(--font-tech)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {prof.nameEn}
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '0.3cqw' }}>
+                    <div style={{ display: 'flex', gap: '0.24cqw' }}>
                       <button
                         type="button"
                         tabIndex={-1}
                         onClick={() => toggleP1Char(cid)}
                         style={{
                           flex: 1,
-                          padding: '0.16cqw 0.3cqw',
-                          fontSize: '0.6cqw',
+                          padding: '0.14cqw 0.2cqw',
+                          fontSize: '0.56cqw',
                           fontWeight: 900,
                           background: isP1 ? '#ff2a5f' : 'rgba(255,255,255,0.1)',
                           color: '#fff',
@@ -720,8 +720,8 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
                         onClick={() => toggleP2Char(cid)}
                         style={{
                           flex: 1,
-                          padding: '0.16cqw 0.3cqw',
-                          fontSize: '0.6cqw',
+                          padding: '0.14cqw 0.2cqw',
+                          fontSize: '0.56cqw',
                           fontWeight: 900,
                           background: isP2 ? '#2ad8ff' : 'rgba(255,255,255,0.1)',
                           color: isP2 ? '#051020' : '#fff',
@@ -742,19 +742,19 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
           <div
             style={{
               width: '100%',
-              padding: '0.48cqw',
+              padding: '0.45cqw',
               background: selectStep === 'stage' ? 'rgba(20, 18, 38, 0.96)' : 'rgba(10, 12, 26, 0.9)',
               border: selectStep === 'stage' ? '2px solid #ffd466' : `1px solid ${stageProfile.accentColor}66`,
               boxShadow: selectStep === 'stage' ? '0 0 22px rgba(255, 212, 102, 0.45)' : 'none',
               display: 'flex',
               flexDirection: 'column',
-              gap: '0.36cqw',
+              gap: '0.32cqw',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4cqw', fontSize: '0.68cqw', fontWeight: 900, color: '#ffd466', fontFamily: 'var(--font-tech)', letterSpacing: '0.14em' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4cqw', fontSize: '0.66cqw', fontWeight: 900, color: '#ffd466', fontFamily: 'var(--font-tech)', letterSpacing: '0.14em' }}>
               <Sparkles size={12} /> {selectStep === 'stage' ? '▸ 选择战斗场景 · STAGE SELECT (A/D 或 ←/→)' : 'SELECT STAGE · 切换战斗场景'}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.4cqw' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.34cqw' }}>
               {STAGE_ORDER.map((sid) => {
                 const stg = STAGES[sid];
                 const active = stageId === sid;

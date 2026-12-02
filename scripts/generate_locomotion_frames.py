@@ -257,6 +257,34 @@ def generate_character_locomotion(char_id: str) -> None:
             "ae_knee": 378.0,
             "ae_split": 200.0,
         },
+        "shione": {
+            "y_hip": 255.0,
+            "y_knee": 362.0,
+            "y_foot": 470.0,
+            "x_split": 180.0,
+            "min_leg_x": 0.0,
+            "dash_hip": 240.0,
+            "dash_split": 272.0,
+            "back_hip": 295.0,
+            "back_knee": 405.0,
+            "ae_hip": 295.0,
+            "ae_knee": 405.0,
+            "ae_split": 120.0,
+        },
+        "serena": {
+            "y_hip": 270.0,
+            "y_knee": 378.0,
+            "y_foot": 492.0,
+            "x_split": 228.0,
+            "min_leg_x": 0.0,
+            "dash_hip": 288.0,
+            "dash_split": 275.0,
+            "back_hip": 310.0,
+            "back_knee": 420.0,
+            "ae_hip": 310.0,
+            "ae_knee": 420.0,
+            "ae_split": 215.0,
+        },
     }
     cfg = CHAR_LOCO_CFG[char_id]
 
@@ -454,7 +482,7 @@ def generate_character_locomotion(char_id: str) -> None:
 
     # 7. Airborne Rise, Apex & Heavy Fall (from uniform-scale aerial sprite — 1:1 head/body scale!)
     AX, AY = ae_rig["X"], ae_rig["Y"]
-    if char_id in ("enka", "kirisame"):
+    if char_id not in ("rin", "lia"):
         air_specs = [
             ("jump_rise", -0.10, 14.0, -46.0, -14.0),
             ("aerial", -0.02, 4.0, -34.0, -10.0),

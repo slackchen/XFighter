@@ -55,7 +55,7 @@ interface SparkParticle {
   vy: number;
   size: number;
   color: string;
-  kind: 'shard' | 'petal' | 'crystal' | 'ember' | 'spark_bolt' | 'dust' | 'streak';
+  kind: 'shard' | 'petal' | 'crystal' | 'ember' | 'spark_bolt' | 'frost_flake' | 'holy_feather' | 'dust' | 'streak';
   rot: number;
   vRot: number;
   age: number;
@@ -495,6 +495,34 @@ export class VFXManager {
           width: i === angles.length - 1 ? 38 : 15,
         });
       }
+    } else if (spectacleKind === 'absolute_zero') {
+      const angles = [-0.25, 0.25, -0.75, 0.75, -1.25, 1.25];
+      for (let i = 0; i < angles.length; i++) {
+        const a = angles[i];
+        const len = 680;
+        const cx = targetX + (i - 2.5) * 44;
+        const cy = targetY - 220;
+        slashLines.push({
+          x1: cx - Math.cos(a) * len * 0.5,
+          y1: cy - Math.sin(a) * len * 0.5,
+          x2: cx + Math.cos(a) * len * 0.5,
+          y2: cy + Math.sin(a) * len * 0.5,
+          delay: i * 5,
+          width: i >= 4 ? 34 : 18,
+        });
+      }
+    } else if (spectacleKind === 'valkyrie_judgment') {
+      for (let i = 0; i < 6; i++) {
+        const lx = targetX + (i - 2.5) * 95;
+        slashLines.push({
+          x1: lx - facing * 85,
+          y1: targetY - 820,
+          x2: lx + facing * 20,
+          y2: targetY + 30,
+          delay: i * 5,
+          width: i === 2 || i === 3 ? 42 : 24,
+        });
+      }
     } else {
       for (let i = 0; i < 5; i++) {
         const lx = targetX + (i - 2) * 105;
@@ -725,6 +753,149 @@ export class VFXManager {
         ctx.beginPath();
         ctx.ellipse(0, botY - 4, halfW * 1.35, 20, 0, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (p.kind === 'frost_mine') {
+        const armed = p.age >= p.delayFrames;
+        const lifeT = p.age / Math.max(1, p.maxAge);
+        const fade = lifeT > 0.86 ? Math.max(0, 1 - (lifeT - 0.86) / 0.14) : 1;
+        const pulse = 1 + Math.sin(p.age * 0.28) * 0.12;
+        ctx.globalAlpha = fade * (armed ? 0.96 : 0.62);
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = armed ? 28 : 14;
+        ctx.scale(pulse, pulse);
+
+        ctx.rotate(p.age * 0.08);
+        ctx.strokeStyle = armed ? p.color : '#94a3b8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (Math.PI / 3) * k;
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 56, Math.sin(a) * 56);
+        }
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 38, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = armed ? '#ffffff' : '#cbd5e1';
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (Math.PI * 0.5) * k;
+          const rx = Math.cos(a) * 24;
+          const ry = Math.sin(a) * 24;
+          if (k === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'ice_spire') {
+        if (p.age < p.delayFrames) {
+          const warnT = p.age / Math.max(1, p.delayFrames);
+          ctx.restore();
+          ctx.save();
+          ctx.translate(p.x, p.y + p.height * 0.48);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.45 + 0.5 * warnT;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.width * 0.65 * (0.4 + 0.6 * warnT), 18, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        const activeAge = p.age - p.delayFrames;
+        const activeDur = Math.max(1, p.maxAge - p.delayFrames);
+        const lifeT = activeAge / activeDur;
+        const rise = Math.min(1, activeAge / 4.0);
+        const fade = lifeT > 0.72 ? Math.max(0, 1 - (lifeT - 0.72) / 0.28) : 1;
+        ctx.globalAlpha = fade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 32;
+
+        const halfW = p.width * 0.52;
+        const colH = p.height * rise;
+        const botY = p.height * 0.5;
+        const topY = botY - colH;
+
+        const ig = ctx.createLinearGradient(0, botY, 0, topY);
+        ig.addColorStop(0, '#0284c7');
+        ig.addColorStop(0.55, p.color);
+        ig.addColorStop(1, '#ffffff');
+        ctx.fillStyle = ig;
+        ctx.beginPath();
+        ctx.moveTo(-halfW, botY);
+        ctx.lineTo(-halfW * 0.65, botY - colH * 0.52);
+        ctx.lineTo(-halfW * 0.25, topY + 34 * rise);
+        ctx.lineTo(0, topY - 22 * rise);
+        ctx.lineTo(halfW * 0.35, topY + 26 * rise);
+        ctx.lineTo(halfW * 0.75, botY - colH * 0.48);
+        ctx.lineTo(halfW, botY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(-halfW * 0.25, botY);
+        ctx.lineTo(0, topY - 12 * rise);
+        ctx.lineTo(halfW * 0.25, botY);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(0, botY - 4, halfW * 1.35, 18, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'holy_spear') {
+        if (p.age < p.delayFrames) {
+          const warnT = p.age / Math.max(1, p.delayFrames);
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 24;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.45 + 0.55 * warnT;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 56 * (1.2 - warnT * 0.3), 18, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(0, -40);
+          ctx.lineTo(0, 50 + warnT * 120);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        const ang = Math.atan2(p.vy, p.vx * p.facing);
+        ctx.rotate(ang);
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 28;
+
+        const sg = ctx.createLinearGradient(-150, 0, 75, 0);
+        sg.addColorStop(0, 'rgba(245, 158, 11, 0)');
+        sg.addColorStop(0.55, p.color);
+        sg.addColorStop(1, '#ffffff');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.moveTo(82, 0);
+        ctx.lineTo(12, -18);
+        ctx.lineTo(-148, -6);
+        ctx.lineTo(-125, 0);
+        ctx.lineTo(-148, 6);
+        ctx.lineTo(12, 18);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(76, 0);
+        ctx.lineTo(18, -8);
+        ctx.lineTo(-88, 0);
+        ctx.lineTo(18, 8);
+        ctx.closePath();
+        ctx.fill();
       } else if (p.kind === 'kunai_fan') {
         const ang = Math.atan2(p.vy, p.vx * p.facing);
         ctx.rotate(ang);
@@ -1104,6 +1275,53 @@ export class VFXManager {
           ctx.stroke();
         }
         ctx.restore();
+      } else if (specKind === 'absolute_zero') {
+        const t = sp.age / sp.maxAge;
+        const alpha = t < 0.14 ? t / 0.14 : 1 - Math.max(0, (t - 0.60) / 0.40);
+        ctx.save();
+        ctx.translate(sp.targetX, sp.targetY - 220);
+        ctx.rotate(sp.age * 0.045);
+        ctx.globalAlpha = alpha * 0.90;
+        ctx.strokeStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 32;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 235, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        for (let k = 0; k < 6; k++) {
+          const a = (Math.PI / 3) * k;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 45, Math.sin(a) * 45);
+          ctx.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (specKind === 'valkyrie_judgment') {
+        const t = sp.age / sp.maxAge;
+        const alpha = t < 0.14 ? t / 0.14 : 1 - Math.max(0, (t - 0.60) / 0.40);
+        ctx.save();
+        ctx.translate(sp.targetX, sp.targetY - 250);
+        ctx.globalAlpha = alpha * 0.90;
+        ctx.strokeStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 34;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.arc(0, -140, 220, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(side * 24, -40);
+          ctx.quadraticCurveTo(side * 260, -240, side * 340, -90);
+          ctx.quadraticCurveTo(side * 210, -20, side * 24, 30);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       } else {
         const t = sp.age / sp.maxAge;
         const alpha = t < 0.2 ? t / 0.2 : 1 - t;
@@ -1195,6 +1413,19 @@ export class VFXManager {
         ctx.lineTo(p.size * 0.2, -p.size * 0.3);
         ctx.lineTo(p.size * 0.9, p.size * 0.2);
         ctx.stroke();
+      } else if (p.kind === 'frost_flake') {
+        ctx.lineWidth = 2.5;
+        for (let b = 0; b < 3; b++) {
+          const a = (Math.PI / 3) * b;
+          ctx.beginPath();
+          ctx.moveTo(-Math.cos(a) * p.size * 0.7, -Math.sin(a) * p.size * 0.7);
+          ctx.lineTo(Math.cos(a) * p.size * 0.7, Math.sin(a) * p.size * 0.7);
+          ctx.stroke();
+        }
+      } else if (p.kind === 'holy_feather') {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 0.95, p.size * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.beginPath();
         ctx.moveTo(0, -p.size * 0.8);

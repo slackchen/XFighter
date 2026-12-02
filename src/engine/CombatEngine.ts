@@ -398,6 +398,11 @@ export class CombatEngine {
       motionRapidAttack: false,
       motion66: false,
       motion44: false,
+      motion28Charge: false,
+      motion28: false,
+      motion46: false,
+      motion64: false,
+      motion63214: false,
       doubleForward: false,
       doubleBack: false,
     };
@@ -524,6 +529,7 @@ export class CombatEngine {
     if (m.spawnProjectile) {
       const sp = m.spawnProjectile;
       if (sp.multiWaveFrames && sp.multiWaveOffsets) {
+        const waveBehavior = sp.behavior ?? 'pillar';
         for (let wi = 0; wi < sp.multiWaveFrames.length; wi++) {
           if (!f.spawnedWaveIndices.has(wi) && f.moveFrame >= sp.multiWaveFrames[wi]) {
             f.spawnedWaveIndices.add(wi);
@@ -535,14 +541,14 @@ export class CombatEngine {
               charId: f.charId,
               palette: f.palette,
               kind: sp.kind,
-              behavior: 'pillar',
+              behavior: waveBehavior,
               x: px,
-              y: GROUND_Y - sp.height * 0.5,
-              vx: 0,
-              vy: 0,
+              y: waveBehavior === 'sky_drop' ? GROUND_Y - 640 : GROUND_Y - sp.height * 0.5,
+              vx: waveBehavior === 'sky_drop' ? f.facing * sp.speed : 0,
+              vy: waveBehavior === 'sky_drop' ? sp.vy ?? 1120 : 0,
               accelX: 0,
-              delayFrames: sp.delayFrames ?? 6,
-              maxAge: sp.maxAge ?? 38,
+              delayFrames: sp.delayFrames ?? (waveBehavior === 'sky_drop' ? 8 : 6),
+              maxAge: sp.maxAge ?? (waveBehavior === 'sky_drop' ? 56 : 38),
               facing: f.facing,
               width: sp.width,
               height: sp.height,
@@ -591,25 +597,31 @@ export class CombatEngine {
               hitCooldown: 0,
             });
           }
-        } else if (behavior === 'pillar') {
+        } else if (behavior === 'pillar' || behavior === 'trap_orb' || behavior === 'sky_drop') {
           const px = Math.max(
             STAGE_LEFT + 60,
-            Math.min(STAGE_RIGHT - 60, f.x + f.facing * (sp.groundOffsetDist ?? 360))
+            Math.min(STAGE_RIGHT - 60, f.x + f.facing * (sp.groundOffsetDist ?? (behavior === 'trap_orb' ? 420 : 360)))
           );
+          const py =
+            behavior === 'sky_drop'
+              ? GROUND_Y - 640
+              : behavior === 'trap_orb'
+              ? GROUND_Y - 210
+              : GROUND_Y - sp.height * 0.5;
           this.projectiles.push({
             id: this.nextEntityId++,
             ownerSlot: slot,
             charId: f.charId,
             palette: f.palette,
             kind: sp.kind,
-            behavior: 'pillar',
+            behavior,
             x: px,
-            y: GROUND_Y - sp.height * 0.5,
-            vx: 0,
-            vy: 0,
+            y: py,
+            vx: behavior === 'sky_drop' ? f.facing * sp.speed : 0,
+            vy: behavior === 'sky_drop' ? sp.vy ?? 1120 : 0,
             accelX: 0,
-            delayFrames: sp.delayFrames ?? 12,
-            maxAge: sp.maxAge ?? 44,
+            delayFrames: sp.delayFrames ?? (behavior === 'sky_drop' ? 8 : behavior === 'trap_orb' ? 10 : 12),
+            maxAge: sp.maxAge ?? (behavior === 'sky_drop' ? 56 : behavior === 'trap_orb' ? 165 : 44),
             facing: f.facing,
             width: sp.width,
             height: sp.height,
@@ -699,10 +711,26 @@ export class CombatEngine {
       if (p.behavior === 'pillar' && p.age === p.delayFrames) {
         this.vfx.spawnGroundImpact(p.x, GROUND_Y, p.color);
         this.camera.addShake(11, 0, -0.8);
-        this.audio.playSfx('flame_burst', this.panForX(p.x), 0.92);
+        this.audio.playSfx(p.kind === 'ice_spire' ? 'ice_shatter' : 'flame_burst', this.panForX(p.x), 0.92);
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      if (p.behavior === 'trap_orb') {
+        if (p.age === p.delayFrames) {
+          this.audio.playSfx('ice_shatter', this.panForX(p.x), 0.52);
+          this.vfx.spawnHitSpark(p.x, p.y, p.color, 'light', p.charId);
+        } else if (p.age === p.maxAge - 1) {
+          this.vfx.spawnHitSpark(p.x, p.y, p.color, 'medium', p.charId);
+        }
+      }
+      if (!(p.behavior === 'sky_drop' && p.age < p.delayFrames)) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+      if (p.behavior === 'sky_drop' && p.y >= GROUND_Y - 24) {
+        this.vfx.spawnGroundBurst(p.x, GROUND_Y, 155, p.color);
+        this.audio.playSfx('holy_chime', this.panForX(p.x), 0.78);
+        this.camera.addShake(8, 0, -0.6);
+        p.hitsRemaining = 0;
+      }
       if (
         p.x < -120 ||
         p.x > STAGE_WIDTH + 120 ||
@@ -888,7 +916,7 @@ export class CombatEngine {
     if (!hurt) return;
     for (const p of this.projectiles) {
       if (p.ownerSlot === defender.slot || p.hitsRemaining <= 0 || p.hitCooldown > 0) continue;
-      if (p.behavior === 'pillar' && p.age < p.delayFrames) continue;
+      if (p.delayFrames > 0 && p.age < p.delayFrames) continue;
       const pBox: Box = {
         x: p.x - p.width * 0.5,
         y: p.y - p.height * 0.5,

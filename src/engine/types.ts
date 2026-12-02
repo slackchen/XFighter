@@ -1,7 +1,7 @@
-export type CharacterId = 'rin' | 'lia' | 'enka' | 'kirisame';
-export type StageId = 'shrine' | 'skybridge';
-export type InputStyle = 'classic' | 'brawler' | 'shinobi';
-export type ProjectileBehavior = 'linear' | 'pillar' | 'boomerang';
+export type CharacterId = 'rin' | 'lia' | 'enka' | 'kirisame' | 'shione' | 'serena';
+export type StageId = 'shrine' | 'skybridge' | 'sanctum';
+export type InputStyle = 'classic' | 'brawler' | 'shinobi' | 'frost_zone' | 'paladin';
+export type ProjectileBehavior = 'linear' | 'pillar' | 'boomerang' | 'trap_orb' | 'sky_drop';
 export type ProjectileKind =
   | 'sakura_wave'
   | 'star_lance'
@@ -9,9 +9,18 @@ export type ProjectileKind =
   | 'phantom_shuriken'
   | 'magma_pillar'
   | 'kunai_fan'
-  | 'thunder_chakram';
-export type HitParticleKind = 'petal' | 'crystal' | 'ember' | 'spark_bolt';
-export type SuperSpectacleKind = 'crimson_moon' | 'astral_seal' | 'dragon_inferno' | 'phantom_eclipse';
+  | 'thunder_chakram'
+  | 'frost_mine'
+  | 'ice_spire'
+  | 'holy_spear';
+export type HitParticleKind = 'petal' | 'crystal' | 'ember' | 'spark_bolt' | 'frost_flake' | 'holy_feather';
+export type SuperSpectacleKind =
+  | 'crimson_moon'
+  | 'astral_seal'
+  | 'dragon_inferno'
+  | 'phantom_eclipse'
+  | 'absolute_zero'
+  | 'valkyrie_judgment';
 export type GameMode = 'arcade' | 'versus' | 'training';
 export type AIDifficulty = 'casual' | 'arcade' | 'master';
 export type PaletteSlot = 1 | 2;
@@ -347,6 +356,11 @@ export interface PlayerInputState {
   motionRapidAttack: boolean;
   motion66: boolean;
   motion44: boolean;
+  motion28Charge: boolean;
+  motion28: boolean;
+  motion46: boolean;
+  motion64: boolean;
+  motion63214: boolean;
   doubleForward: boolean;
   doubleBack: boolean;
 }

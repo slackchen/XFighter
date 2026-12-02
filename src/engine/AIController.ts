@@ -28,6 +28,11 @@ function emptyInput(): PlayerInputState {
     motionRapidAttack: false,
     motion66: false,
     motion44: false,
+    motion28Charge: false,
+    motion28: false,
+    motion46: false,
+    motion64: false,
+    motion63214: false,
     doubleForward: false,
     doubleBack: false,
   };
@@ -119,6 +124,9 @@ export class AIController {
     // 3. Human-like visual reaction delay for incoming attacks / projectiles
     const threatProj = projectiles.some((p) => {
       if (p.ownerSlot === self.slot) return false;
+      if (p.behavior === 'trap_orb' || p.behavior === 'pillar' || p.behavior === 'sky_drop') {
+        return Math.abs(p.x - self.x) < 170;
+      }
       const movingTowardSelf = (self.x - p.x) * p.vx > 0;
       return movingTowardSelf && Math.abs(p.x - self.x) < 340;
     });

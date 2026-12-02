@@ -25,6 +25,12 @@ const SFX_KEYS = [
   'punch_heavy',
   'flame_burst',
   'dagger_slash',
+  'scythe_slash',
+  'ice_shatter',
+  'super_blizzard',
+  'greatsword_swing',
+  'holy_chime',
+  'super_judgment',
   'proj_sakura',
   'proj_star',
   'rising_dragon',
@@ -53,7 +59,7 @@ const SFX_KEYS = [
   'ann_winner',
 ];
 
-const BGM_KEYS = ['bgm_menu', 'bgm_battle', 'bgm_battle_2', 'bgm_victory'] as const;
+const BGM_KEYS = ['bgm_menu', 'bgm_battle', 'bgm_battle_2', 'bgm_battle_3', 'bgm_victory'] as const;
 export type BgmKey = (typeof BGM_KEYS)[number];
 
 export class AudioManager {

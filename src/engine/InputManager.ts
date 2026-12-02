@@ -62,6 +62,8 @@ export class InputManager {
   };
   private backChargeFrames: Record<1 | 2, number> = { 1: 0, 2: 0 };
   private backChargeBuffer: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  private downChargeFrames: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  private downChargeBuffer: Record<1 | 2, number> = { 1: 0, 2: 0 };
   private attackPressWindow: Record<1 | 2, number[]> = { 1: [], 2: [] };
   private frameCounter = 0;
   private singlePlayerMirrorArrows = false;
@@ -207,6 +209,18 @@ export class InputManager {
       if (this.backChargeBuffer[slot] > 0) this.backChargeBuffer[slot]--;
     }
 
+    // Track down-hold charge (`↓` held >= 14f -> retains 16f grace window on release for `[↓]↑`)
+    const holdingDown = dir === 1 || dir === 2 || dir === 3;
+    if (holdingDown) {
+      this.downChargeFrames[slot]++;
+      if (this.downChargeFrames[slot] >= 14) {
+        this.downChargeBuffer[slot] = 16;
+      }
+    } else {
+      this.downChargeFrames[slot] = 0;
+      if (this.downChargeBuffer[slot] > 0) this.downChargeBuffer[slot]--;
+    }
+
     // Track rapid attack mashing (3+ J/K/L presses inside 26f window)
     const atkWin = this.attackPressWindow[slot];
     if (lightPressed || mediumPressed || heavyPressed) {
@@ -217,10 +231,15 @@ export class InputManager {
     }
 
     const motion46Charge = forward && this.backChargeBuffer[slot] > 0;
+    const motion28Charge = up && this.downChargeBuffer[slot] > 0;
     const motion22 = this.matchDoubleInBuffer(hist, 2, 16);
     const motion66 = this.matchDoubleInBuffer(hist, 6, 16);
     const motion44 = this.matchDoubleInBuffer(hist, 4, 16);
+    const motion28 = this.matchSequence(hist, [2, 8]);
+    const motion46 = this.matchSequence(hist, [4, 6]);
+    const motion64 = this.matchSequence(hist, [6, 4]);
     const motion41236 = this.matchSequence(hist, [4, 2, 6]);
+    const motion63214 = this.matchSequence(hist, [6, 2, 4]);
     const motionRapidAttack = atkWin.length >= 3;
 
     return {
@@ -248,6 +267,11 @@ export class InputManager {
       motionRapidAttack,
       motion66,
       motion44,
+      motion28Charge,
+      motion28,
+      motion46,
+      motion64,
+      motion63214,
       doubleForward: this.matchDoubleTap(hist, 6),
       doubleBack: this.matchDoubleTap(hist, 4),
     };
