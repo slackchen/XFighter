@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import { CHARACTERS } from '../engine/CharacterData';
+import { STAGES } from '../engine/StageData';
 import type { MatchConfig } from '../engine/types';
 
 interface VsSplashScreenProps {
@@ -11,25 +12,57 @@ interface VsSplashScreenProps {
 export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
   const p1 = CHARACTERS[config.p1Char];
   const p2 = CHARACTERS[config.p2Char];
+  const stageCfg = STAGES[config.stageId];
   const p1Img = `/assets/images/${config.p1Char}_portrait${config.p1Palette === 2 ? '_p2' : ''}.png`;
   const p2Img = `/assets/images/${config.p2Char}_portrait${config.p2Palette === 2 ? '_p2' : ''}.png`;
   const p1Col = config.p1Palette === 2 ? p1.p2AccentColor : p1.accentColor;
   const p2Col = config.p2Palette === 2 ? p2.p2AccentColor : p2.accentColor;
+  const doneRef = useRef(false);
+
+  const triggerComplete = useCallback(() => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    onComplete();
+  }, [onComplete]);
 
   useEffect(() => {
     audioManager.playSfx('vs_clash', 0, 1.0, 0);
-    const t = setTimeout(onComplete, 2150);
-    return () => clearTimeout(t);
-  }, [onComplete]);
+    const mountTime = performance.now();
+    const t = setTimeout(triggerComplete, 2150);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || performance.now() - mountTime < 350) return;
+      if (
+        e.code === 'Enter' ||
+        e.code === 'Space' ||
+        e.code === 'KeyJ' ||
+        e.code === 'Escape' ||
+        e.code === 'Numpad1' ||
+        e.code === 'Comma'
+      ) {
+        e.preventDefault();
+        audioManager.playSfx('ui_confirm', 0, 0.75);
+        triggerComplete();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [triggerComplete]);
 
   return (
     <div
+      onClick={() => triggerComplete()}
       style={{
         position: 'relative',
         width: '100%',
         height: '100%',
         overflow: 'hidden',
         background: '#050612',
+        cursor: 'pointer',
       }}
     >
       {/* Diagonal Split Colored Backdrops */}
@@ -190,15 +223,35 @@ export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
           left: '50%',
           transform: 'translateX(-50%)',
           padding: '0.4cqw 2cqw',
-          background: 'rgba(6, 8, 22, 0.82)',
-          border: '1px solid rgba(255, 212, 102, 0.45)',
+          background: 'rgba(6, 8, 22, 0.85)',
+          border: `1px solid ${stageCfg.accentColor}88`,
+          boxShadow: `0 0 18px ${stageCfg.accentColor}33`,
           fontSize: '0.95cqw',
           fontWeight: 800,
           letterSpacing: '0.18em',
           color: '#ffd466',
         }}
       >
-        STAGE · 绯月星穹神社 · 樱落天台
+        STAGE · {stageCfg.nameZh} · {stageCfg.subtitleZh}
+      </div>
+
+      {/* Skip Hint */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: '2.5%',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          padding: '0.28cqw 1cqw',
+          background: 'rgba(6, 8, 22, 0.72)',
+          border: '1px solid rgba(255,255,255,0.16)',
+          fontFamily: 'var(--font-tech)',
+          fontSize: '0.7cqw',
+          color: '#cbd5e1',
+          letterSpacing: '0.12em',
+        }}
+      >
+        按 J / Enter / Space 或点击跳过
       </div>
     </div>
   );

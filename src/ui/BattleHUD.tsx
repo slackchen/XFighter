@@ -1,4 +1,6 @@
 import { BookOpen, Flame, Pause, RotateCcw, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { audioManager } from '../engine/AudioManager';
 import { CHARACTERS } from '../engine/CharacterData';
 import { MAX_TENSION, ROUNDS_TO_WIN } from '../engine/constants';
 import type { CombatHudSnapshot, GameMode } from '../engine/types';
@@ -6,6 +8,7 @@ import type { CombatHudSnapshot, GameMode } from '../engine/types';
 interface BattleHUDProps {
   hud: CombatHudSnapshot;
   mode: GameMode;
+  isPaused?: boolean;
   onOpenPause: () => void;
   onRematch: () => void;
   onReturnSelect: () => void;
@@ -15,11 +18,47 @@ interface BattleHUDProps {
 export function BattleHUD({
   hud,
   mode,
+  isPaused = false,
   onOpenPause,
   onRematch,
   onReturnSelect,
   onReturnTitle,
 }: BattleHUDProps) {
+  const [victoryIdx, setVictoryIdx] = useState(0);
+
+  useEffect(() => {
+    if (hud.phase === 'MATCH_OVER') {
+      setVictoryIdx(0);
+    }
+  }, [hud.phase]);
+
+  useEffect(() => {
+    if (hud.phase !== 'MATCH_OVER' || isPaused) return;
+    const actions = [onRematch, onReturnSelect, onReturnTitle];
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        setVictoryIdx((i) => (i + 2) % 3);
+        audioManager.playSfx('ui_move', 0, 0.8);
+      } else if (e.code === 'KeyD' || e.code === 'ArrowRight' || e.code === 'KeyS' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        setVictoryIdx((i) => (i + 1) % 3);
+        audioManager.playSfx('ui_move', 0, 0.8);
+      } else if (
+        e.code === 'Enter' ||
+        e.code === 'Space' ||
+        e.code === 'KeyJ' ||
+        e.code === 'Numpad1' ||
+        e.code === 'Comma'
+      ) {
+        e.preventDefault();
+        audioManager.playSfx('ui_confirm', 0, 0.9);
+        actions[victoryIdx]?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hud.phase, isPaused, victoryIdx, onRematch, onReturnSelect, onReturnTitle]);
   const p1Prof = CHARACTERS[hud.p1.charId];
   const p2Prof = CHARACTERS[hud.p2.charId];
   const p1Col = hud.p1.palette === 2 ? p1Prof.p2AccentColor : p1Prof.accentColor;
@@ -38,8 +77,9 @@ export function BattleHUD({
 
   const cutinFlip =
     hud.superCutin &&
-    ((hud.superCutin.charId === 'rin' && hud.superCutin.slot === 2) ||
-      (hud.superCutin.charId === 'lia' && hud.superCutin.slot === 1));
+    (CHARACTERS[hud.superCutin.charId].cutinDefaultFacing === 1
+      ? hud.superCutin.slot === 2
+      : hud.superCutin.slot === 1);
 
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20 }}>
@@ -430,10 +470,7 @@ export function BattleHUD({
             right: '-6%',
             top: '27%',
             height: '34%',
-            background:
-              hud.superCutin.charId === 'rin'
-                ? 'linear-gradient(90deg, rgba(255,30,85,0.95), rgba(35,6,24,0.94), rgba(255,180,60,0.85))'
-                : 'linear-gradient(90deg, rgba(35,205,255,0.95), rgba(8,18,48,0.94), rgba(165,243,252,0.85))',
+            background: CHARACTERS[hud.superCutin.charId].cutinGradient,
             borderTop: '4px solid #ffffff',
             borderBottom: '4px solid #ffd466',
             boxShadow: '0 0 60px rgba(0,0,0,0.95)',
@@ -541,77 +578,93 @@ export function BattleHUD({
         </div>
       )}
 
-      {/* Match Over Rematch Overlay */}
+      {/* Match Over Rematch Overlay (Full Keyboard + Mouse support) */}
       {hud.phase === 'MATCH_OVER' && (
         <div
           style={{
             position: 'absolute',
             left: '50%',
-            bottom: '13%',
+            bottom: '10%',
             transform: 'translateX(-50%)',
             pointerEvents: 'auto',
             display: 'flex',
-            gap: '1cqw',
-            padding: '1cqw 1.5cqw',
-            background: 'rgba(8, 10, 24, 0.92)',
-            border: '2px solid rgba(255, 212, 102, 0.7)',
-            boxShadow: '0 14px 40px rgba(0,0,0,0.85)',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '0.55cqw',
+            padding: '1cqw 1.5cqw 0.75cqw',
+            background: 'rgba(8, 10, 24, 0.94)',
+            border: '2px solid rgba(255, 212, 102, 0.78)',
+            boxShadow: '0 14px 40px rgba(0,0,0,0.88)',
           }}
         >
-          <button
-            type="button"
-            onClick={onRematch}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.45cqw',
-              padding: '0.65cqw 1.6cqw',
-              background: 'linear-gradient(90deg, #ff2a5f, #e11d48)',
-              border: 'none',
-              color: '#fff',
-              fontSize: '0.95cqw',
-              fontWeight: 900,
-              cursor: 'pointer',
-            }}
-          >
-            <RotateCcw size={17} /> 再战一局 REMATCH
-          </button>
-          <button
-            type="button"
-            onClick={onReturnSelect}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.45cqw',
-              padding: '0.65cqw 1.4cqw',
-              background: 'rgba(255,255,255,0.12)',
-              border: '1px solid rgba(255,255,255,0.28)',
-              color: '#fff',
-              fontSize: '0.95cqw',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            <Users size={17} /> 更换角色
-          </button>
-          <button
-            type="button"
-            onClick={onReturnTitle}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.45cqw',
-              padding: '0.65cqw 1.2cqw',
-              background: 'rgba(255,255,255,0.06)',
-              border: '1px solid rgba(255,255,255,0.18)',
-              color: '#cbd5e1',
-              fontSize: '0.95cqw',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            返回标题
-          </button>
+          <div style={{ display: 'flex', gap: '1cqw' }}>
+            <button
+              type="button"
+              onMouseEnter={() => setVictoryIdx(0)}
+              onClick={onRematch}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45cqw',
+                padding: '0.65cqw 1.6cqw',
+                background:
+                  victoryIdx === 0
+                    ? 'linear-gradient(90deg, #ff2a5f, #e11d48)'
+                    : 'rgba(255,42,95,0.22)',
+                border: victoryIdx === 0 ? '2px solid #ffd466' : '2px solid rgba(255,255,255,0.18)',
+                boxShadow: victoryIdx === 0 ? '0 0 20px rgba(255,212,102,0.55)' : 'none',
+                color: '#fff',
+                fontSize: '0.95cqw',
+                fontWeight: 900,
+                cursor: 'pointer',
+              }}
+            >
+              <RotateCcw size={17} /> {victoryIdx === 0 ? '▸ ' : ''}再战一局 REMATCH
+            </button>
+            <button
+              type="button"
+              onMouseEnter={() => setVictoryIdx(1)}
+              onClick={onReturnSelect}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45cqw',
+                padding: '0.65cqw 1.4cqw',
+                background: victoryIdx === 1 ? 'rgba(56, 189, 248, 0.28)' : 'rgba(255,255,255,0.12)',
+                border: victoryIdx === 1 ? '2px solid #ffd466' : '2px solid rgba(255,255,255,0.25)',
+                boxShadow: victoryIdx === 1 ? '0 0 20px rgba(255,212,102,0.55)' : 'none',
+                color: '#fff',
+                fontSize: '0.95cqw',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              <Users size={17} /> {victoryIdx === 1 ? '▸ ' : ''}更换角色
+            </button>
+            <button
+              type="button"
+              onMouseEnter={() => setVictoryIdx(2)}
+              onClick={onReturnTitle}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.45cqw',
+                padding: '0.65cqw 1.2cqw',
+                background: victoryIdx === 2 ? 'rgba(255, 212, 102, 0.22)' : 'rgba(255,255,255,0.06)',
+                border: victoryIdx === 2 ? '2px solid #ffd466' : '2px solid rgba(255,255,255,0.18)',
+                boxShadow: victoryIdx === 2 ? '0 0 20px rgba(255,212,102,0.55)' : 'none',
+                color: victoryIdx === 2 ? '#fff' : '#cbd5e1',
+                fontSize: '0.95cqw',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {victoryIdx === 2 ? '▸ ' : ''}返回标题
+            </button>
+          </div>
+          <div style={{ fontSize: '0.7cqw', fontFamily: 'var(--font-tech)', color: '#cbd5e1', letterSpacing: '0.12em' }}>
+            A / D 或 ← / → 选择项目 · J / Enter 确认
+          </div>
         </div>
       )}
 

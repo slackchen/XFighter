@@ -1,0 +1,482 @@
+{
+  "stance": {
+    "file": "stance.png",
+    "fileP2": "stance_p2.png",
+    "width": 397,
+    "height": 430,
+    "anchorX": 216,
+    "anchorY": 425
+  },
+  "guard": {
+    "file": "guard.png",
+    "fileP2": "guard_p2.png",
+    "width": 364,
+    "height": 493,
+    "anchorX": 195,
+    "anchorY": 490
+  },
+  "lunge": {
+    "file": "lunge.png",
+    "fileP2": "lunge_p2.png",
+    "width": 467,
+    "height": 482,
+    "anchorX": 218,
+    "anchorY": 476
+  },
+  "heroic": {
+    "file": "heroic.png",
+    "fileP2": "heroic_p2.png",
+    "width": 352,
+    "height": 540,
+    "anchorX": 167,
+    "anchorY": 534
+  },
+  "dash": {
+    "file": "dash.png",
+    "fileP2": "dash_p2.png",
+    "width": 510,
+    "height": 487,
+    "anchorX": 234,
+    "anchorY": 482
+  },
+  "aerial": {
+    "file": "aerial.png",
+    "fileP2": "aerial_p2.png",
+    "width": 365,
+    "height": 491,
+    "anchorX": 207,
+    "anchorY": 492
+  },
+  "idle_0": {
+    "file": "idle_0.png",
+    "fileP2": "idle_0_p2.png",
+    "width": 388,
+    "height": 429,
+    "anchorX": 208,
+    "anchorY": 424
+  },
+  "idle_1": {
+    "file": "idle_1.png",
+    "fileP2": "idle_1_p2.png",
+    "width": 391,
+    "height": 433,
+    "anchorX": 211,
+    "anchorY": 428
+  },
+  "idle_2": {
+    "file": "idle_2.png",
+    "fileP2": "idle_2_p2.png",
+    "width": 403,
+    "height": 429,
+    "anchorX": 223,
+    "anchorY": 424
+  },
+  "idle_3": {
+    "file": "idle_3.png",
+    "fileP2": "idle_3_p2.png",
+    "width": 399,
+    "height": 425,
+    "anchorX": 219,
+    "anchorY": 420
+  },
+  "walk_fwd_0": {
+    "file": "walk_fwd_0.png",
+    "fileP2": "walk_fwd_0_p2.png",
+    "width": 382,
+    "height": 424,
+    "anchorX": 202,
+    "anchorY": 419
+  },
+  "walk_fwd_1": {
+    "file": "walk_fwd_1.png",
+    "fileP2": "walk_fwd_1_p2.png",
+    "width": 351,
+    "height": 418,
+    "anchorX": 196,
+    "anchorY": 413
+  },
+  "walk_fwd_2": {
+    "file": "walk_fwd_2.png",
+    "fileP2": "walk_fwd_2_p2.png",
+    "width": 347,
+    "height": 415,
+    "anchorX": 203,
+    "anchorY": 410
+  },
+  "walk_fwd_3": {
+    "file": "walk_fwd_3.png",
+    "fileP2": "walk_fwd_3_p2.png",
+    "width": 365,
+    "height": 401,
+    "anchorX": 210,
+    "anchorY": 396
+  },
+  "walk_fwd_4": {
+    "file": "walk_fwd_4.png",
+    "fileP2": "walk_fwd_4_p2.png",
+    "width": 382,
+    "height": 404,
+    "anchorX": 202,
+    "anchorY": 399
+  },
+  "walk_fwd_5": {
+    "file": "walk_fwd_5.png",
+    "fileP2": "walk_fwd_5_p2.png",
+    "width": 426,
+    "height": 401,
+    "anchorX": 220,
+    "anchorY": 396
+  },
+  "walk_fwd_6": {
+    "file": "walk_fwd_6.png",
+    "fileP2": "walk_fwd_6_p2.png",
+    "width": 446,
+    "height": 415,
+    "anchorX": 230,
+    "anchorY": 410
+  },
+  "walk_fwd_7": {
+    "file": "walk_fwd_7.png",
+    "fileP2": "walk_fwd_7_p2.png",
+    "width": 425,
+    "height": 418,
+    "anchorX": 219,
+    "anchorY": 413
+  },
+  "walk_back_0": {
+    "file": "walk_back_0.png",
+    "fileP2": "walk_back_0_p2.png",
+    "width": 402,
+    "height": 431,
+    "anchorX": 222,
+    "anchorY": 426
+  },
+  "walk_back_1": {
+    "file": "walk_back_1.png",
+    "fileP2": "walk_back_1_p2.png",
+    "width": 415,
+    "height": 426,
+    "anchorX": 216,
+    "anchorY": 421
+  },
+  "walk_back_2": {
+    "file": "walk_back_2.png",
+    "fileP2": "walk_back_2_p2.png",
+    "width": 427,
+    "height": 424,
+    "anchorX": 221,
+    "anchorY": 419
+  },
+  "walk_back_3": {
+    "file": "walk_back_3.png",
+    "fileP2": "walk_back_3_p2.png",
+    "width": 425,
+    "height": 415,
+    "anchorX": 226,
+    "anchorY": 410
+  },
+  "walk_back_4": {
+    "file": "walk_back_4.png",
+    "fileP2": "walk_back_4_p2.png",
+    "width": 402,
+    "height": 413,
+    "anchorX": 222,
+    "anchorY": 408
+  },
+  "walk_back_5": {
+    "file": "walk_back_5.png",
+    "fileP2": "walk_back_5_p2.png",
+    "width": 378,
+    "height": 415,
+    "anchorX": 216,
+    "anchorY": 410
+  },
+  "walk_back_6": {
+    "file": "walk_back_6.png",
+    "fileP2": "walk_back_6_p2.png",
+    "width": 375,
+    "height": 424,
+    "anchorX": 221,
+    "anchorY": 419
+  },
+  "walk_back_7": {
+    "file": "walk_back_7.png",
+    "fileP2": "walk_back_7_p2.png",
+    "width": 388,
+    "height": 426,
+    "anchorX": 226,
+    "anchorY": 421
+  },
+  "run_0": {
+    "file": "run_0.png",
+    "fileP2": "run_0_p2.png",
+    "width": 509,
+    "height": 501,
+    "anchorX": 233,
+    "anchorY": 496
+  },
+  "run_1": {
+    "file": "run_1.png",
+    "fileP2": "run_1_p2.png",
+    "width": 490,
+    "height": 482,
+    "anchorX": 214,
+    "anchorY": 477
+  },
+  "run_2": {
+    "file": "run_2.png",
+    "fileP2": "run_2_p2.png",
+    "width": 509,
+    "height": 473,
+    "anchorX": 233,
+    "anchorY": 468
+  },
+  "run_3": {
+    "file": "run_3.png",
+    "fileP2": "run_3_p2.png",
+    "width": 532,
+    "height": 482,
+    "anchorX": 256,
+    "anchorY": 477
+  },
+  "crouch_0": {
+    "file": "crouch_0.png",
+    "fileP2": "crouch_0_p2.png",
+    "width": 394,
+    "height": 370,
+    "anchorX": 210,
+    "anchorY": 365
+  },
+  "crouch_1": {
+    "file": "crouch_1.png",
+    "fileP2": "crouch_1_p2.png",
+    "width": 397,
+    "height": 365,
+    "anchorX": 212,
+    "anchorY": 360
+  },
+  "jumpsquat": {
+    "file": "jumpsquat.png",
+    "fileP2": "jumpsquat_p2.png",
+    "width": 390,
+    "height": 382,
+    "anchorX": 207,
+    "anchorY": 377
+  },
+  "land_heavy": {
+    "file": "land_heavy.png",
+    "fileP2": "land_heavy_p2.png",
+    "width": 395,
+    "height": 370,
+    "anchorX": 211,
+    "anchorY": 365
+  },
+  "jump_rise": {
+    "file": "jump_rise.png",
+    "fileP2": "jump_rise_p2.png",
+    "width": 381,
+    "height": 502,
+    "anchorX": 212,
+    "anchorY": 497
+  },
+  "jump_fall": {
+    "file": "jump_fall.png",
+    "fileP2": "jump_fall_p2.png",
+    "width": 346,
+    "height": 467,
+    "anchorX": 201,
+    "anchorY": 473
+  },
+  "dash_brake": {
+    "file": "dash_brake.png",
+    "fileP2": "dash_brake_p2.png",
+    "width": 430,
+    "height": 409,
+    "anchorX": 228,
+    "anchorY": 404
+  },
+  "backdash": {
+    "file": "backdash.png",
+    "fileP2": "backdash_p2.png",
+    "width": 393,
+    "height": 501,
+    "anchorX": 206,
+    "anchorY": 497
+  },
+  "atk_windup": {
+    "file": "atk_windup.png",
+    "fileP2": "atk_windup_p2.png",
+    "width": 409,
+    "height": 409,
+    "anchorX": 228,
+    "anchorY": 404
+  },
+  "atk_light": {
+    "file": "atk_light.png",
+    "fileP2": "atk_light_p2.png",
+    "width": 403,
+    "height": 406,
+    "anchorX": 198,
+    "anchorY": 401
+  },
+  "atk_mid": {
+    "file": "atk_mid.png",
+    "fileP2": "atk_mid_p2.png",
+    "width": 484,
+    "height": 458,
+    "anchorX": 221,
+    "anchorY": 453
+  },
+  "atk_heavy_prep": {
+    "file": "atk_heavy_prep.png",
+    "fileP2": "atk_heavy_prep_p2.png",
+    "width": 410,
+    "height": 391,
+    "anchorX": 228,
+    "anchorY": 386
+  },
+  "atk_heavy_cleave": {
+    "file": "atk_heavy_cleave.png",
+    "fileP2": "atk_heavy_cleave_p2.png",
+    "width": 507,
+    "height": 422,
+    "anchorX": 241,
+    "anchorY": 417
+  },
+  "atk_crouch_low": {
+    "file": "atk_crouch_low.png",
+    "fileP2": "atk_crouch_low_p2.png",
+    "width": 493,
+    "height": 422,
+    "anchorX": 229,
+    "anchorY": 417
+  },
+  "atk_crouch_up": {
+    "file": "atk_crouch_up.png",
+    "fileP2": "atk_crouch_up_p2.png",
+    "width": 429,
+    "height": 410,
+    "anchorX": 228,
+    "anchorY": 405
+  },
+  "atk_air_slash": {
+    "file": "atk_air_slash.png",
+    "fileP2": "atk_air_slash_p2.png",
+    "width": 532,
+    "height": 493,
+    "anchorX": 202,
+    "anchorY": 456
+  },
+  "atk_special_up": {
+    "file": "atk_special_up.png",
+    "fileP2": "atk_special_up_p2.png",
+    "width": 418,
+    "height": 560,
+    "anchorX": 279,
+    "anchorY": 501
+  },
+  "atk_special_fwd": {
+    "file": "atk_special_fwd.png",
+    "fileP2": "atk_special_fwd_p2.png",
+    "width": 542,
+    "height": 490,
+    "anchorX": 221,
+    "anchorY": 467
+  },
+  "hurt_snap": {
+    "file": "hurt_snap.png",
+    "fileP2": "hurt_snap_p2.png",
+    "width": 429,
+    "height": 537,
+    "anchorX": 286,
+    "anchorY": 532
+  },
+  "hurt_heavy": {
+    "file": "hurt_heavy.png",
+    "fileP2": "hurt_heavy_p2.png",
+    "width": 424,
+    "height": 506,
+    "anchorX": 269,
+    "anchorY": 501
+  },
+  "hurt_reel_1": {
+    "file": "hurt_reel_1.png",
+    "fileP2": "hurt_reel_1_p2.png",
+    "width": 431,
+    "height": 506,
+    "anchorX": 277,
+    "anchorY": 501
+  },
+  "hurt_light": {
+    "file": "hurt_light.png",
+    "fileP2": "hurt_light_p2.png",
+    "width": 410,
+    "height": 512,
+    "anchorX": 253,
+    "anchorY": 507
+  },
+  "hurt_reel_2": {
+    "file": "hurt_reel_2.png",
+    "fileP2": "hurt_reel_2_p2.png",
+    "width": 398,
+    "height": 503,
+    "anchorX": 237,
+    "anchorY": 498
+  },
+  "hurt_recover": {
+    "file": "hurt_recover.png",
+    "fileP2": "hurt_recover_p2.png",
+    "width": 380,
+    "height": 498,
+    "anchorX": 215,
+    "anchorY": 493
+  },
+  "hurt_air_up": {
+    "file": "hurt_air_up.png",
+    "fileP2": "hurt_air_up_p2.png",
+    "width": 440,
+    "height": 586,
+    "anchorX": 287,
+    "anchorY": 498
+  },
+  "hurt_air": {
+    "file": "hurt_air.png",
+    "fileP2": "hurt_air_p2.png",
+    "width": 468,
+    "height": 588,
+    "anchorX": 329,
+    "anchorY": 479
+  },
+  "hurt_air_down": {
+    "file": "hurt_air_down.png",
+    "fileP2": "hurt_air_down_p2.png",
+    "width": 510,
+    "height": 523,
+    "anchorX": 413,
+    "anchorY": 397
+  },
+  "knockdown_slam": {
+    "file": "knockdown_slam.png",
+    "fileP2": "knockdown_slam_p2.png",
+    "width": 589,
+    "height": 228,
+    "anchorX": 249,
+    "anchorY": 175
+  },
+  "knockdown_ground": {
+    "file": "knockdown_ground.png",
+    "fileP2": "knockdown_ground_p2.png",
+    "width": 561,
+    "height": 271,
+    "anchorX": 235,
+    "anchorY": 218
+  },
+  "wakeup_rise": {
+    "file": "wakeup_rise.png",
+    "fileP2": "wakeup_rise_p2.png",
+    "width": 423,
+    "height": 335,
+    "anchorX": 230,
+    "anchorY": 330
+  }
+}

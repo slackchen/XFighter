@@ -1,3 +1,4 @@
+import argparse
 import json
 import math
 import os
@@ -378,7 +379,7 @@ def generate_character_combat(char_id: str) -> None:
             crouch_im, cr_ax, cr_ay, 260, 360, 455, 207,
             drop_px=24.0, lean_rad=0.18, knee_bow=20.0
         )
-    else:
+    elif char_id == "lia":
         lunge_im, lu_ax, lu_ay = load("lunge")
         heroic_im, he_ax, he_ay = load("heroic")
 
@@ -431,6 +432,70 @@ def generate_character_combat(char_id: str) -> None:
             crouch_im, cr_ax, cr_ay, 275, 368, 444, 265,
             drop_px=24.0, lean_rad=0.18, knee_bow=20.0, min_leg_x=144.0
         )
+    else:
+        # Enka & Kirisame share [stance, guard, lunge, heroic, dash, aerial] base poses
+        lunge_im, lu_ax, lu_ay = load("lunge")
+        guard_im, gu_ax, gu_ay = load("guard")
+        heroic_im, he_ax, he_ay = load("heroic")
+        if char_id == "enka":
+            st_l = (290, 395, 514, 179)
+            lu_l = (278, 385, 500, 200)
+            he_l = (315, 425, 558, 196)
+            cr_l = (255, 360, 456, 179)
+        else:
+            st_l = (242, 326, 423, 207)
+            lu_l = (268, 365, 474, 204)
+            he_l = (306, 408, 532, 178)
+            cr_l = (216, 302, 376, 207)
+
+        poses["atk_windup"] = drop_and_lean_grounded(
+            stance_im, st_ax, st_ay, *st_l,
+            drop_px=18.0, lean_rad=-0.16, knee_bow=14.0, back_foot_dx=-10.0
+        )
+        poses["atk_light"] = drop_and_lean_grounded(
+            stance_im, st_ax, st_ay, *st_l,
+            drop_px=12.0, lean_rad=0.15, knee_bow=12.0, front_foot_dx=24.0
+        )
+        poses["atk_mid"] = drop_and_lean_grounded(
+            lunge_im, lu_ax, lu_ay, *lu_l,
+            drop_px=14.0, lean_rad=0.10, knee_bow=14.0, front_foot_dx=26.0
+        )
+        poses["atk_heavy_prep"] = drop_and_lean_grounded(
+            stance_im, st_ax, st_ay, *st_l,
+            drop_px=34.0, lean_rad=-0.19, knee_bow=24.0, back_foot_dx=-16.0
+        )
+        poses["atk_heavy_cleave"] = drop_and_lean_grounded(
+            lunge_im, lu_ax, lu_ay, *lu_l,
+            drop_px=36.0, lean_rad=0.20, knee_bow=24.0, front_foot_dx=38.0, back_foot_dx=-16.0
+        )
+        poses["atk_crouch_low"] = drop_and_lean_grounded(
+            lunge_im, lu_ax, lu_ay, *lu_l,
+            drop_px=48.0, lean_rad=0.12, knee_bow=24.0, front_foot_dx=28.0
+        )
+        poses["atk_crouch_up"] = drop_and_lean_grounded(
+            stance_im, st_ax, st_ay, *st_l,
+            drop_px=16.0, lean_rad=-0.18, knee_bow=18.0, front_foot_dx=20.0
+        )
+        poses["atk_air_slash"] = rotate_air_pose(lunge_im, lu_ax, lu_ay, -220, 0.24, hair_dy=-14.0)
+        poses["atk_special_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -235, -0.26, hair_dy=18.0)
+        poses["atk_special_fwd"] = rotate_air_pose(dash_im, da_ax, da_ay, -205, 0.14, hair_dy=-10.0)
+
+        # Coherent Hurt, Flat Knockdown, Slam & Wakeup
+        poses["hurt_snap"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-46.0, shift_x=18.0)
+        poses["hurt_heavy"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-46.0, shift_x=14.0)
+        poses["hurt_reel_1"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=11.5, squash_x=1.05, squash_y=0.92, rear_pivot_dx=-46.0, shift_x=16.0)
+        poses["hurt_light"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-46.0, shift_x=10.0)
+        poses["hurt_reel_2"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-46.0, shift_x=7.0)
+        poses["hurt_recover"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-46.0, shift_x=3.0)
+        poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.34, hair_dy=28.0)
+        poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.52, hair_dy=22.0)
+        poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.88, hair_dy=-18.0)
+        poses["knockdown_slam"] = build_knockdown_slam(heroic_im, he_ax, he_ay, he_l[0], converge_legs=True, x_split=he_l[3], y_foot=he_l[2], rot_deg=93.5)
+        poses["knockdown_ground"] = build_knockdown_ground(heroic_im, he_ax, he_ay, he_l[0], converge_legs=True, x_split=he_l[3], y_foot=he_l[2], rot_deg=91.5)
+        poses["wakeup_rise"] = drop_and_lean_grounded(
+            crouch_im, cr_ax, cr_ay, *cr_l,
+            drop_px=24.0, lean_rad=0.18, knee_bow=20.0
+        )
 
     for pose_name, (im, ax, ay) in poses.items():
         f1 = f"{pose_name}.png"
@@ -471,6 +536,9 @@ def generate_character_combat(char_id: str) -> None:
 
 
 if __name__ == "__main__":
-    generate_character_combat("rin")
-    generate_character_combat("lia")
+    parser = argparse.ArgumentParser(description="Generate combat, hurt, and flat knockdown frames.")
+    parser.add_argument("--chars", nargs="*", default=["rin", "lia"], help="Character IDs")
+    args = parser.parse_args()
+    for cid in args.chars:
+        generate_character_combat(cid)
     print("[CombatFrames] Done!")

@@ -60,6 +60,10 @@ export class InputManager {
     1: [],
     2: [],
   };
+  private backChargeFrames: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  private backChargeBuffer: Record<1 | 2, number> = { 1: 0, 2: 0 };
+  private attackPressWindow: Record<1 | 2, number[]> = { 1: [], 2: [] };
+  private frameCounter = 0;
   private singlePlayerMirrorArrows = false;
 
   constructor(singlePlayer = false) {
@@ -189,6 +193,36 @@ export class InputManager {
       hist.shift();
     }
 
+    if (slot === 1) this.frameCounter++;
+
+    // Track back-hold charge (`←` held >= 14f -> retains 16f grace window on release for `[←]→`)
+    const holdingBack = dir === 1 || dir === 4 || dir === 7;
+    if (holdingBack) {
+      this.backChargeFrames[slot]++;
+      if (this.backChargeFrames[slot] >= 14) {
+        this.backChargeBuffer[slot] = 16;
+      }
+    } else {
+      this.backChargeFrames[slot] = 0;
+      if (this.backChargeBuffer[slot] > 0) this.backChargeBuffer[slot]--;
+    }
+
+    // Track rapid attack mashing (3+ J/K/L presses inside 26f window)
+    const atkWin = this.attackPressWindow[slot];
+    if (lightPressed || mediumPressed || heavyPressed) {
+      atkWin.push(this.frameCounter);
+    }
+    while (atkWin.length > 0 && this.frameCounter - atkWin[0] > 26) {
+      atkWin.shift();
+    }
+
+    const motion46Charge = forward && this.backChargeBuffer[slot] > 0;
+    const motion22 = this.matchDoubleInBuffer(hist, 2, 16);
+    const motion66 = this.matchDoubleInBuffer(hist, 6, 16);
+    const motion44 = this.matchDoubleInBuffer(hist, 4, 16);
+    const motion41236 = this.matchSequence(hist, [4, 2, 6]);
+    const motionRapidAttack = atkWin.length >= 3;
+
     return {
       left,
       right,
@@ -208,9 +242,28 @@ export class InputManager {
       motion236: this.matchSequence(hist, [2, 3, 6]),
       motion623: this.matchSequence(hist, [6, 2, 3]),
       motion214: this.matchSequence(hist, [2, 1, 4]),
+      motion22,
+      motion46Charge,
+      motion41236,
+      motionRapidAttack,
+      motion66,
+      motion44,
       doubleForward: this.matchDoubleTap(hist, 6),
       doubleBack: this.matchDoubleTap(hist, 4),
     };
+  }
+
+  private matchDoubleInBuffer(hist: BufferedFrame[], targetDir: number, maxWindow: number): boolean {
+    if (hist.length < 3) return false;
+    const start = Math.max(0, hist.length - maxWindow);
+    let state = 0; // 0: wait first targetDir, 1: wait non-targetDir gap, 2: matched second targetDir
+    for (let i = start; i < hist.length; i++) {
+      const d = hist[i].dir;
+      if (state === 0 && d === targetDir) state = 1;
+      else if (state === 1 && d !== targetDir) state = 2;
+      else if (state === 2 && d === targetDir) return true;
+    }
+    return false;
   }
 
   private matchSequence(hist: BufferedFrame[], seq: number[]): boolean {
@@ -247,5 +300,8 @@ export class InputManager {
   clearHistory(): void {
     this.history[1] = [];
     this.history[2] = [];
+    this.backChargeFrames = { 1: 0, 2: 0 };
+    this.backChargeBuffer = { 1: 0, 2: 0 };
+    this.attackPressWindow = { 1: [], 2: [] };
   }
 }

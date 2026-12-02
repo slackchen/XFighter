@@ -60,7 +60,7 @@ export class Camera {
       const dist = Math.abs(p1X - p2X);
       // Close = 1.14x zoom in; far = 0.89x; high jump zooms out gently to keep apex below top HUD
       const t = Math.max(0, Math.min(1, (dist - 320) / 1150));
-      const airZoomOut = Math.min(0.22, highestAir / 1550);
+      const airZoomOut = Math.min(0.14, highestAir / 2200);
       this.targetZoom = Math.max(0.77, 1.14 - t * 0.25 - airZoomOut);
     }
 

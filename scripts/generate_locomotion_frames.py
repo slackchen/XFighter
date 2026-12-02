@@ -1,3 +1,4 @@
+import argparse
 import json
 import math
 import os
@@ -190,16 +191,17 @@ def generate_character_locomotion(char_id: str) -> None:
     stance_im = Image.open(os.path.join(sprite_dir, "stance.png"))
     dash_im = Image.open(os.path.join(sprite_dir, "dash.png"))
     aerial_im = Image.open(os.path.join(sprite_dir, "aerial.png"))
-    back_src_name = "guard.png" if char_id == "rin" else "heroic.png"
+    back_key = "heroic" if char_id == "lia" else "guard"
+    back_src_name = f"{back_key}.png"
     back_im = Image.open(os.path.join(sprite_dir, back_src_name))
 
     stance_info = meta["stance"]
     dash_info = meta["dash"]
     aerial_info = meta["aerial"]
-    back_info = meta["guard" if char_id == "rin" else "heroic"]
+    back_info = meta[back_key]
 
-    if char_id == "rin":
-        cfg = {
+    CHAR_LOCO_CFG = {
+        "rin": {
             "y_hip": 292.0,
             "y_knee": 402.0,
             "y_foot": 514.0,
@@ -207,9 +209,13 @@ def generate_character_locomotion(char_id: str) -> None:
             "min_leg_x": 0.0,
             "dash_hip": 268.0,
             "dash_split": 224.0,
-        }
-    else:
-        cfg = {
+            "back_hip": 310.0,
+            "back_knee": 415.0,
+            "ae_hip": 295.0,
+            "ae_knee": 405.0,
+            "ae_split": 240.0,
+        },
+        "lia": {
             "y_hip": 318.0,
             "y_knee": 418.0,
             "y_foot": 515.0,
@@ -217,7 +223,42 @@ def generate_character_locomotion(char_id: str) -> None:
             "min_leg_x": 144.0,  # Protect Lia's diagonal spear shaft & coat hem so spear stays laser-straight!
             "dash_hip": 255.0,
             "dash_split": 240.0,
-        }
+            "back_hip": 310.0,
+            "back_knee": 415.0,
+            "ae_hip": 295.0,
+            "ae_knee": 405.0,
+            "ae_split": 240.0,
+        },
+        "enka": {
+            "y_hip": 290.0,
+            "y_knee": 395.0,
+            "y_foot": 514.0,
+            "x_split": 179.0,
+            "min_leg_x": 0.0,
+            "dash_hip": 275.0,
+            "dash_split": 200.0,
+            "back_hip": 288.0,
+            "back_knee": 395.0,
+            "ae_hip": 290.0,
+            "ae_knee": 395.0,
+            "ae_split": 179.0,
+        },
+        "kirisame": {
+            "y_hip": 242.0,
+            "y_knee": 326.0,
+            "y_foot": 423.0,
+            "x_split": 207.0,
+            "min_leg_x": 0.0,
+            "dash_hip": 265.0,
+            "dash_split": 198.0,
+            "back_hip": 280.0,
+            "back_knee": 378.0,
+            "ae_hip": 280.0,
+            "ae_knee": 378.0,
+            "ae_split": 200.0,
+        },
+    }
+    cfg = CHAR_LOCO_CFG[char_id]
 
     st_pad, st_px, st_py = pad_sprite(stance_im, pad_x=105, pad_top=52, pad_bot=40)
     st_rig = build_rig_masks(
@@ -238,7 +279,7 @@ def generate_character_locomotion(char_id: str) -> None:
     ae_pad, ae_px, ae_py = pad_sprite(aerial_im, pad_x=96, pad_top=50, pad_bot=40)
     ae_rig = build_rig_masks(
         ae_pad.shape[:2], ae_px, ae_py,
-        295.0, 405.0, float(aerial_im.height - 5), 240.0, 0.0
+        cfg["ae_hip"], cfg["ae_knee"], float(aerial_im.height - 5), cfg["ae_split"], 0.0
     )
     ae_ax = aerial_info["anchorX"] + ae_px
     ae_ay = aerial_info["anchorY"] + ae_py
@@ -246,7 +287,7 @@ def generate_character_locomotion(char_id: str) -> None:
     bk_pad, bk_px, bk_py = pad_sprite(back_im, pad_x=96, pad_top=50, pad_bot=40)
     bk_rig = build_rig_masks(
         bk_pad.shape[:2], bk_px, bk_py,
-        310.0, 415.0, float(back_im.height - 5), float(back_info["anchorX"]), 0.0
+        cfg["back_hip"], cfg["back_knee"], float(back_im.height - 5), float(back_info["anchorX"]), 0.0
     )
     bk_ax = back_info["anchorX"] + bk_px
     bk_ay = back_info["anchorY"] + bk_py
@@ -411,18 +452,37 @@ def generate_character_locomotion(char_id: str) -> None:
         im, ax, ay = crop_and_anchor(warped, st_ax, st_ay, grounded=True)
         save_pose(pose_name, im, ax, ay)
 
-    # 7. Airborne Rise & Heavy Fall (from aerial sprite)
+    # 7. Airborne Rise, Apex & Heavy Fall (from uniform-scale aerial sprite — 1:1 head/body scale!)
     AX, AY = ae_rig["X"], ae_rig["Y"]
-    for pose_name, tilt_rad, hair_dy in [
-        ("jump_rise", -0.10, 14.0),
-        ("jump_fall", 0.14, -18.0),
-    ]:
-        rot_dx, rot_dy = apply_upper_lean(AX, AY, ae_ax, float(ae_rig["cy_hip"]), tilt_rad, np.ones_like(AX))
-        dx = rot_dx - 10.0 * ae_rig["w_hair_trail"]
-        dy = rot_dy + hair_dy * ae_rig["w_hair_trail"]
-        warped = warp_rgba(ae_pad, dx, dy)
-        im, ax, ay = crop_and_anchor(warped, ae_ax, ae_ay, grounded=False)
-        save_pose(pose_name, im, ax, ay)
+    if char_id in ("enka", "kirisame"):
+        air_specs = [
+            ("jump_rise", -0.10, 14.0, -46.0, -14.0),
+            ("aerial", -0.02, 4.0, -34.0, -10.0),
+            ("jump_fall", 0.13, -18.0, -12.0, -4.0),
+        ]
+        for pose_name, tilt_rad, hair_dy, r_lift, l_lift in air_specs:
+            rot_dx, rot_dy = apply_upper_lean(AX, AY, ae_ax, float(ae_rig["cy_hip"]), tilt_rad, np.ones_like(AX))
+            dx = rot_dx - 10.0 * ae_rig["w_hair_trail"] - 14.0 * ae_rig["w_right_stride"]
+            dy = (
+                rot_dy
+                + hair_dy * ae_rig["w_hair_trail"]
+                + r_lift * ae_rig["w_right_stride"]
+                + l_lift * ae_rig["w_left_stride"]
+            )
+            warped = warp_rgba(ae_pad, dx, dy)
+            im, ax, ay = crop_and_anchor(warped, ae_ax, ae_ay, grounded=False)
+            save_pose(pose_name, im, ax, ay)
+    else:
+        for pose_name, tilt_rad, hair_dy in [
+            ("jump_rise", -0.10, 14.0),
+            ("jump_fall", 0.14, -18.0),
+        ]:
+            rot_dx, rot_dy = apply_upper_lean(AX, AY, ae_ax, float(ae_rig["cy_hip"]), tilt_rad, np.ones_like(AX))
+            dx = rot_dx - 10.0 * ae_rig["w_hair_trail"]
+            dy = rot_dy + hair_dy * ae_rig["w_hair_trail"]
+            warped = warp_rgba(ae_pad, dx, dy)
+            im, ax, ay = crop_and_anchor(warped, ae_ax, ae_ay, grounded=False)
+            save_pose(pose_name, im, ax, ay)
 
     # 8. Dash Skid Brake (boots dug into stone floor, upper body leaning back resisting forward inertia!)
     lean_dx, lean_dy = apply_upper_lean(X, Y, st_ax, pivot_y + 18.0, -0.17, st_rig["w_rigid_body"])
@@ -468,6 +528,9 @@ def generate_character_locomotion(char_id: str) -> None:
 
 
 if __name__ == "__main__":
-    generate_character_locomotion("rin")
-    generate_character_locomotion("lia")
+    parser = argparse.ArgumentParser(description="Generate grounded & airborne locomotion frames.")
+    parser.add_argument("--chars", nargs="*", default=["rin", "lia"], help="Character IDs")
+    args = parser.parse_args()
+    for cid in args.chars:
+        generate_character_locomotion(cid)
     print("[Locomotion] Done!")

@@ -22,6 +22,12 @@ function emptyInput(): PlayerInputState {
     motion236: false,
     motion623: false,
     motion214: false,
+    motion22: false,
+    motion46Charge: false,
+    motion41236: false,
+    motionRapidAttack: false,
+    motion66: false,
+    motion44: false,
     doubleForward: false,
     doubleBack: false,
   };
@@ -84,8 +90,9 @@ export class AIController {
     const facing: 1 | -1 = dx >= 0 ? 1 : -1;
 
     const reactionScale = this.difficulty === 'master' ? 1.0 : this.difficulty === 'arcade' ? 0.65 : 0.34;
-    const prefMin = self.charId === 'lia' ? 460 : 340;
-    const prefMax = self.charId === 'lia' ? 680 : 500;
+    const aiCfg = self.profile.aiProfile;
+    const prefMin = aiCfg.preferredMin;
+    const prefMax = aiCfg.preferredMax;
 
     // 1. Track crowding inside preferred neutral band so AI avoids smothering the player
     if (dist < prefMin - 20) {
@@ -158,8 +165,8 @@ export class AIController {
       const antiAirProb = this.difficulty === 'master' ? 0.72 : this.difficulty === 'arcade' ? 0.45 : 0.20;
       if (Math.random() < antiAirProb) {
         const tier: SpecialTier = opponent.y < GROUND_Y - 310 ? 'heavy' : 'medium';
-        if (self.charId === 'rin') {
-          this.applyMoveButton(input, Math.random() < 0.65 ? 'special_2' : '2H', facing, tier);
+        if (aiCfg.antiAirMove !== '2H') {
+          this.applyMoveButton(input, Math.random() < 0.65 ? aiCfg.antiAirMove : '2H', facing, tier);
         } else {
           this.applyMoveButton(input, '2H', facing, tier);
         }
@@ -230,7 +237,7 @@ export class AIController {
     } else if (this.tacticTimer > 0) {
       this.tacticTimer--;
     } else {
-      this.chooseNextTactic(dist, prefMin, prefMax, self.charId);
+      this.chooseNextTactic(dist, prefMin, prefMax, self);
     }
 
     // Disengage mode: explicitly step/backdash out to comfortable neutral spacing
@@ -276,8 +283,8 @@ export class AIController {
           const projTier: SpecialTier = dist > 640 ? 'heavy' : 'medium';
           this.applyMoveButton(input, 'special_1', facing, projTier);
           return input;
-        } else if (self.charId === 'lia' && dist < 720 && this.tactic === 'pressure' && roll < 0.56) {
-          this.applyMoveButton(input, 'special_3', facing, 'heavy');
+        } else if (aiCfg.zoningBias > 0.35 && dist < 720 && this.tactic === 'pressure' && roll < 0.56) {
+          this.applyMoveButton(input, aiCfg.pokeSpecial, facing, 'heavy');
           return input;
         } else if (dist > 840 && roll < 0.72) {
           input.dashPressed = true;
@@ -289,14 +296,14 @@ export class AIController {
           this.moveGoal = 'idle';
         }
       } else if (dist >= prefMin - 50) {
-        // Sweet-spot neutral footsies band [300..500 for Rin, 410..680 for Lia]
+        // Sweet-spot neutral footsies band
         if (roll < 0.28) {
           this.applyMoveButton(input, 'special_1', facing, dist > prefMin + 60 ? 'medium' : 'light');
           return input;
         } else if (roll < 0.46) {
           this.applyMoveButton(input, '5M', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '5H' }, { move: 'special_3', tier: 'medium' }];
+            this.queuedCombo = [{ move: '5H' }, { move: aiCfg.pokeSpecial, tier: 'medium' }];
           }
           return input;
         } else if (roll < 0.58) {
@@ -306,7 +313,7 @@ export class AIController {
           }
           return input;
         } else if (this.tactic === 'pressure' && roll < 0.72) {
-          this.applyMoveButton(input, self.charId === 'lia' ? 'special_2' : 'special_3', facing, 'medium');
+          this.applyMoveButton(input, aiCfg.midSpecial, facing, 'medium');
           return input;
         } else if (this.tactic === 'pressure' && roll < 0.80) {
           input.up = true;
@@ -386,22 +393,24 @@ export class AIController {
     return input;
   }
 
-  private chooseNextTactic(dist: number, prefMin: number, prefMax: number, charId: Fighter['charId']): void {
+  private chooseNextTactic(dist: number, prefMin: number, prefMax: number, self: Fighter): void {
     const r = Math.random();
+    const { zoningBias, rushdownBias } = self.profile.aiProfile;
     if (dist < prefMin - 40) {
-      this.tactic = r < 0.55 ? 'disengage' : r < 0.80 ? 'footsies' : 'pressure';
+      const disProb = rushdownBias > 0.65 ? 0.34 : 0.55;
+      this.tactic = r < disProb ? 'disengage' : r < 0.75 ? 'footsies' : 'pressure';
       this.tacticTimer = 34 + Math.floor(Math.random() * 24);
     } else if (dist > prefMax + 100) {
-      this.tactic = charId === 'lia' && r < 0.52 ? 'zoning' : r < 0.78 ? 'footsies' : 'pressure';
+      this.tactic = r < zoningBias ? 'zoning' : r < 0.78 ? 'footsies' : 'pressure';
       this.tacticTimer = 42 + Math.floor(Math.random() * 28);
     } else {
-      if (r < 0.56) {
+      if (r < 0.52) {
         this.tactic = 'footsies';
         this.tacticTimer = 45 + Math.floor(Math.random() * 30);
-      } else if (r < 0.78) {
+      } else if (r < 0.52 + zoningBias * 0.45) {
         this.tactic = 'zoning';
         this.tacticTimer = 40 + Math.floor(Math.random() * 25);
-      } else if (r < 0.90) {
+      } else if (r < 0.88) {
         this.tactic = 'pressure';
         this.tacticTimer = 36 + Math.floor(Math.random() * 20);
       } else {

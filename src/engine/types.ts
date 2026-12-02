@@ -1,4 +1,17 @@
-export type CharacterId = 'rin' | 'lia';
+export type CharacterId = 'rin' | 'lia' | 'enka' | 'kirisame';
+export type StageId = 'shrine' | 'skybridge';
+export type InputStyle = 'classic' | 'brawler' | 'shinobi';
+export type ProjectileBehavior = 'linear' | 'pillar' | 'boomerang';
+export type ProjectileKind =
+  | 'sakura_wave'
+  | 'star_lance'
+  | 'ember_wave'
+  | 'phantom_shuriken'
+  | 'magma_pillar'
+  | 'kunai_fan'
+  | 'thunder_chakram';
+export type HitParticleKind = 'petal' | 'crystal' | 'ember' | 'spark_bolt';
+export type SuperSpectacleKind = 'crimson_moon' | 'astral_seal' | 'dragon_inferno' | 'phantom_eclipse';
 export type GameMode = 'arcade' | 'versus' | 'training';
 export type AIDifficulty = 'casual' | 'arcade' | 'master';
 export type PaletteSlot = 1 | 2;
@@ -101,11 +114,27 @@ export interface SpecialTierOverride {
   activeVelocityY?: number;
   multiHitFrames?: number[];
   vfxScale?: number;
+  teleport?: {
+    frame: number;
+    mode: 'front' | 'behind' | 'above';
+    offsetX: number;
+    offsetY: number;
+  };
   projectile?: {
     spawnFrame?: number;
     offsetX?: number;
     offsetY?: number;
     speed?: number;
+    vy?: number;
+    fanAngles?: number[];
+    behavior?: ProjectileBehavior;
+    groundOffsetDist?: number;
+    delayFrames?: number;
+    maxAge?: number;
+    accelX?: number;
+    hits?: number;
+    multiWaveOffsets?: number[];
+    multiWaveFrames?: number[];
     damage?: number;
     hitstun?: number;
     blockstun?: number;
@@ -167,6 +196,12 @@ export interface MoveVfxSpec {
     trackOwner?: boolean;
     spiralRings?: boolean;
   };
+  groundBurst?: {
+    offsetX: number;
+    offsetY: number;
+    radius: number;
+    color: string;
+  };
 }
 
 export interface MoveDefinition {
@@ -199,12 +234,28 @@ export interface MoveDefinition {
   velocityY?: number;
   activeVelocityX?: number;
   activeVelocityY?: number;
+  teleport?: {
+    frame: number;
+    mode: 'front' | 'behind' | 'above';
+    offsetX: number;
+    offsetY: number;
+  };
   spawnProjectile?: {
-    kind: 'sakura_wave' | 'star_lance';
+    kind: ProjectileKind;
     spawnFrame: number;
     offsetX: number;
     offsetY: number;
     speed: number;
+    vy?: number;
+    fanAngles?: number[];
+    behavior?: ProjectileBehavior;
+    groundOffsetDist?: number;
+    delayFrames?: number;
+    maxAge?: number;
+    accelX?: number;
+    hits?: number;
+    multiWaveOffsets?: number[];
+    multiWaveFrames?: number[];
     damage: number;
     hitstun: number;
     blockstun: number;
@@ -225,6 +276,16 @@ export interface MoveDefinition {
   tierVariants?: Record<SpecialTier, SpecialTierOverride>;
 }
 
+export interface CharacterAIProfile {
+  preferredMin: number;
+  preferredMax: number;
+  zoningBias: number;
+  rushdownBias: number;
+  antiAirMove: MoveId;
+  midSpecial: MoveId;
+  pokeSpecial: MoveId;
+}
+
 export interface CharacterProfile {
   id: CharacterId;
   nameZh: string;
@@ -235,6 +296,14 @@ export interface CharacterProfile {
   accentColor: string;
   secondaryColor: string;
   p2AccentColor: string;
+  blockPose: SpritePoseKey;
+  victoryPose: SpritePoseKey;
+  hitParticle: HitParticleKind;
+  superSpectacle: SuperSpectacleKind;
+  cutinDefaultFacing: 1 | -1;
+  cutinGradient: string;
+  inputStyle: InputStyle;
+  aiProfile: CharacterAIProfile;
   maxHp: number;
   walkSpeed: number;
   backWalkSpeed: number;
@@ -272,6 +341,12 @@ export interface PlayerInputState {
   motion236: boolean;
   motion623: boolean;
   motion214: boolean;
+  motion22: boolean;
+  motion46Charge: boolean;
+  motion41236: boolean;
+  motionRapidAttack: boolean;
+  motion66: boolean;
+  motion44: boolean;
   doubleForward: boolean;
   doubleBack: boolean;
 }
@@ -281,10 +356,15 @@ export interface Projectile {
   ownerSlot: 1 | 2;
   charId: CharacterId;
   palette: PaletteSlot;
-  kind: 'sakura_wave' | 'star_lance';
+  kind: ProjectileKind;
+  behavior: ProjectileBehavior;
   x: number;
   y: number;
   vx: number;
+  vy: number;
+  accelX: number;
+  delayFrames: number;
+  maxAge: number;
   facing: 1 | -1;
   width: number;
   height: number;
@@ -374,6 +454,7 @@ export interface AudioVolumes {
 
 export interface MatchConfig {
   mode: GameMode;
+  stageId: StageId;
   aiDifficulty: AIDifficulty;
   p1Char: CharacterId;
   p2Char: CharacterId;

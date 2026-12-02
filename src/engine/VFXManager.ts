@@ -1,3 +1,4 @@
+import { CHARACTERS } from './CharacterData';
 import type { Fighter } from './Fighter';
 import type { CharacterId, MoveVfxSpec, Projectile } from './types';
 
@@ -54,7 +55,7 @@ interface SparkParticle {
   vy: number;
   size: number;
   color: string;
-  kind: 'shard' | 'petal' | 'crystal' | 'dust' | 'streak';
+  kind: 'shard' | 'petal' | 'crystal' | 'ember' | 'spark_bolt' | 'dust' | 'streak';
   rot: number;
   vRot: number;
   age: number;
@@ -162,6 +163,77 @@ export class VFXManager {
         color: colorOverride ?? b.color,
         age: 0,
         maxAge: 14,
+      });
+    }
+    if (vfx.groundBurst) {
+      const gb = vfx.groundBurst;
+      this.spawnGroundBurst(
+        fighterX + facing * gb.offsetX,
+        fighterY + gb.offsetY,
+        gb.radius * scale,
+        colorOverride ?? gb.color
+      );
+    }
+  }
+
+  spawnGroundBurst(x: number, y: number, radius: number, color: string): void {
+    this.rings.push({
+      x,
+      y: y - 4,
+      radius: Math.max(18, radius * 0.2),
+      maxRadius: radius,
+      scaleY: 0.34,
+      rotation: 0,
+      color,
+      age: 0,
+      maxAge: 16,
+      lineWidth: 10,
+    });
+    this.rings.push({
+      x,
+      y: y - 4,
+      radius: 10,
+      maxRadius: radius * 0.72,
+      scaleY: 0.34,
+      rotation: 0,
+      color: '#ffffff',
+      age: 0,
+      maxAge: 12,
+      lineWidth: 5,
+    });
+    this.spawnGroundImpact(x, y, color);
+  }
+
+  spawnTeleportBurst(x: number, y: number, color: string): void {
+    for (let k = 0; k < 2; k++) {
+      this.rings.push({
+        x,
+        y,
+        radius: 14,
+        maxRadius: k === 0 ? 150 : 95,
+        scaleY: 1.55,
+        rotation: 0,
+        color: k === 0 ? color : '#ffffff',
+        age: 0,
+        maxAge: 14,
+        lineWidth: k === 0 ? 7 : 4,
+      });
+    }
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12;
+      const spd = 6 + Math.random() * 11;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 40,
+        y: y + (Math.random() - 0.5) * 140,
+        vx: Math.cos(ang) * spd * 0.75,
+        vy: Math.sin(ang) * spd - 1.5,
+        size: 12 + Math.random() * 14,
+        color: i % 3 === 0 ? '#38bdf8' : color,
+        kind: i % 2 === 0 ? 'spark_bolt' : 'streak',
+        rot: ang,
+        vRot: 0,
+        age: 0,
+        maxAge: 13,
       });
     }
   }
@@ -278,8 +350,8 @@ export class VFXManager {
     for (let i = 0; i < count; i++) {
       const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
       const spd = (strength === 'heavy' || strength === 'super' ? 9 : 6) + Math.random() * 14;
-      const kind: SparkParticle['kind'] =
-        i % 3 === 0 ? (charId === 'rin' ? 'petal' : 'crystal') : 'shard';
+      const hitParticle = CHARACTERS[charId].hitParticle;
+      const kind: SparkParticle['kind'] = i % 3 === 0 ? hitParticle : 'shard';
       this.particles.push({
         x,
         y,
@@ -374,7 +446,8 @@ export class VFXManager {
     facing: 1 | -1
   ): void {
     const slashLines: SuperSpectacle['slashLines'] = [];
-    if (charId === 'rin') {
+    const spectacleKind = CHARACTERS[charId].superSpectacle;
+    if (spectacleKind === 'crimson_moon') {
       const angles = [-0.55, 0.48, -0.22, 0.85, -0.95, 0.15, -0.45];
       for (let i = 0; i < angles.length; i++) {
         const a = angles[i];
@@ -388,6 +461,38 @@ export class VFXManager {
           y2: cy + Math.sin(a) * len * 0.5,
           delay: i * 5,
           width: i === angles.length - 1 ? 32 : 16,
+        });
+      }
+    } else if (spectacleKind === 'dragon_inferno') {
+      const angles = [-0.35, 0.25, -0.78, 0.62, -1.25];
+      for (let i = 0; i < angles.length; i++) {
+        const a = angles[i];
+        const len = i === angles.length - 1 ? 780 : 560;
+        const cx = targetX + (i - 2) * 38;
+        const cy = targetY - 210 - i * 18;
+        slashLines.push({
+          x1: cx - Math.cos(a) * len * 0.5,
+          y1: cy - Math.sin(a) * len * 0.5,
+          x2: cx + Math.cos(a) * len * 0.5,
+          y2: cy + Math.sin(a) * len * 0.5,
+          delay: i * 6,
+          width: i === angles.length - 1 ? 46 : 26,
+        });
+      }
+    } else if (spectacleKind === 'phantom_eclipse') {
+      const angles = [-0.62, 0.62, -0.18, 0.92, -1.05, 0.34, -0.42, 0.74, 0.05];
+      for (let i = 0; i < angles.length; i++) {
+        const a = angles[i];
+        const len = i === angles.length - 1 ? 820 : 590;
+        const cx = targetX + ((i % 3) - 1) * 65;
+        const cy = targetY - 215 + (((i + 1) % 3) - 1) * 55;
+        slashLines.push({
+          x1: cx - Math.cos(a) * len * 0.5,
+          y1: cy - Math.sin(a) * len * 0.5,
+          x2: cx + Math.cos(a) * len * 0.5,
+          y2: cy + Math.sin(a) * len * 0.5,
+          delay: i * 4,
+          width: i === angles.length - 1 ? 38 : 15,
         });
       }
     } else {
@@ -518,6 +623,194 @@ export class VFXManager {
           ctx.beginPath();
           ctx.ellipse(ox, oy, 10, 5, p.age * 0.2 + k, 0, Math.PI * 2);
           ctx.fill();
+        }
+      } else if (p.kind === 'ember_wave') {
+        const pulse = 1 + Math.sin(p.age * 0.55) * 0.1;
+        ctx.scale(pulse, pulse);
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 32;
+
+        const comet = ctx.createRadialGradient(12, 0, 6, -18, 0, 92);
+        comet.addColorStop(0, '#fff7d6');
+        comet.addColorStop(0.35, '#ffaa2b');
+        comet.addColorStop(0.75, p.color);
+        comet.addColorStop(1, 'rgba(255, 50, 10, 0)');
+        ctx.fillStyle = comet;
+        ctx.beginPath();
+        ctx.moveTo(74, 0);
+        ctx.quadraticCurveTo(22, -48, -118, -14);
+        ctx.lineTo(-82, 0);
+        ctx.lineTo(-118, 14);
+        ctx.quadraticCurveTo(22, 48, 74, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(18, 0, 28, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let k = 0; k < 5; k++) {
+          const ox = -36 - k * 22;
+          const oy = Math.sin(p.age * 0.65 + k * 1.4) * 26;
+          ctx.fillStyle = k % 2 === 0 ? '#fde047' : p.color;
+          ctx.beginPath();
+          ctx.arc(ox, oy, 6 - k * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.kind === 'magma_pillar') {
+        // Phase 1: Ground fissure telegraph glow before volcanic eruption
+        if (p.age < p.delayFrames) {
+          const warnT = p.age / Math.max(1, p.delayFrames);
+          ctx.restore();
+          ctx.save();
+          ctx.translate(p.x, p.y + p.height * 0.48);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.45 + 0.5 * warnT;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.width * 0.65 * (0.4 + 0.6 * warnT), 18, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#fde047';
+          for (let k = -2; k <= 2; k++) {
+            ctx.beginPath();
+            ctx.arc(k * 20, -warnT * 34 - ((k * 7) % 14), 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          continue;
+        }
+        // Phase 2: Towering Volcanic Magma Eruption Column
+        const activeAge = p.age - p.delayFrames;
+        const activeDur = Math.max(1, p.maxAge - p.delayFrames);
+        const lifeT = activeAge / activeDur;
+        const rise = Math.min(1, activeAge / 4.5);
+        const fade = lifeT > 0.72 ? Math.max(0, 1 - (lifeT - 0.72) / 0.28) : 1;
+        ctx.globalAlpha = fade;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 32;
+
+        const halfW = p.width * 0.5 * (1 - lifeT * 0.18);
+        const colH = p.height * rise;
+        const botY = p.height * 0.5;
+        const topY = botY - colH;
+
+        const g = ctx.createLinearGradient(0, botY, 0, topY);
+        g.addColorStop(0, '#ff3b1f');
+        g.addColorStop(0.55, p.color);
+        g.addColorStop(1, '#fff7d6');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(-halfW, botY);
+        ctx.quadraticCurveTo(-halfW * 1.15, botY - colH * 0.48, -halfW * 0.35, topY);
+        ctx.lineTo(0, topY - 26 * rise);
+        ctx.lineTo(halfW * 0.35, topY);
+        ctx.quadraticCurveTo(halfW * 1.15, botY - colH * 0.48, halfW, botY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(-halfW * 0.42, botY);
+        ctx.lineTo(0, topY + 12 * rise);
+        ctx.lineTo(halfW * 0.42, botY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, botY - 4, halfW * 1.35, 20, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'kunai_fan') {
+        const ang = Math.atan2(p.vy, p.vx * p.facing);
+        ctx.rotate(ang);
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 22;
+
+        const tail = ctx.createLinearGradient(-110, 0, 52, 0);
+        tail.addColorStop(0, 'rgba(182, 76, 255, 0)');
+        tail.addColorStop(0.6, p.color);
+        tail.addColorStop(1, '#ffffff');
+        ctx.fillStyle = tail;
+        ctx.beginPath();
+        ctx.moveTo(56, 0);
+        ctx.lineTo(-10, -13);
+        ctx.lineTo(-105, 0);
+        ctx.lineTo(-10, 13);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.moveTo(52, 0);
+        ctx.lineTo(6, -6);
+        ctx.lineTo(-16, 0);
+        ctx.lineTo(6, 6);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'thunder_chakram') {
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 28;
+        ctx.rotate(p.age * 0.56);
+
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(0, 0, 52, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.stroke();
+
+        for (let b = 0; b < 6; b++) {
+          ctx.save();
+          ctx.rotate((Math.PI / 3) * b);
+          ctx.fillStyle = b % 2 === 0 ? p.color : '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(34, -8);
+          ctx.lineTo(74, 0);
+          ctx.lineTo(34, 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (p.kind === 'phantom_shuriken') {
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 26;
+        ctx.rotate(p.age * 0.42);
+
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44, 0, Math.PI * 2);
+        ctx.stroke();
+
+        for (let b = 0; b < 4; b++) {
+          ctx.save();
+          ctx.rotate((Math.PI * 0.5) * b);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -10);
+          ctx.lineTo(66, -4);
+          ctx.lineTo(14, 12);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(6, -4);
+          ctx.lineTo(54, -2);
+          ctx.lineTo(14, 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         }
       } else {
         ctx.shadowColor = p.color;
@@ -732,7 +1025,8 @@ export class VFXManager {
     // 6. Super Art Full-Screen Spectacles
     for (const sp of this.spectacles) {
       ctx.save();
-      if (sp.charId === 'lia') {
+      const specKind = CHARACTERS[sp.charId].superSpectacle;
+      if (specKind === 'astral_seal') {
         const t = sp.age / sp.maxAge;
         const alpha = t < 0.15 ? t / 0.15 : 1 - Math.max(0, (t - 0.65) / 0.35);
         ctx.save();
@@ -758,6 +1052,57 @@ export class VFXManager {
           ctx.lineTo(Math.cos(a2) * 225, Math.sin(a2) * 225);
         }
         ctx.stroke();
+        ctx.restore();
+      } else if (specKind === 'dragon_inferno') {
+        const t = sp.age / sp.maxAge;
+        const alpha = t < 0.16 ? t / 0.16 : 1 - Math.max(0, (t - 0.58) / 0.42);
+        ctx.save();
+        ctx.translate(sp.targetX, sp.targetY - 190);
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 34;
+        ctx.lineWidth = 12;
+        ctx.beginPath();
+        ctx.ellipse(0, 165, 220 + t * 130, 48 + t * 24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let f = -2; f <= 2; f++) {
+          ctx.fillStyle = f % 2 === 0 ? '#fde047' : sp.color;
+          ctx.beginPath();
+          ctx.moveTo(f * 52 - 22, 180);
+          ctx.quadraticCurveTo(f * 68, -60 - t * 180, f * 52, -260 - t * 220);
+          ctx.quadraticCurveTo(f * 36 + 22, -40 - t * 150, f * 52 + 22, 180);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (specKind === 'phantom_eclipse') {
+        const t = sp.age / sp.maxAge;
+        const alpha = t < 0.14 ? t / 0.14 : 1 - Math.max(0, (t - 0.62) / 0.38);
+        ctx.save();
+        ctx.translate(sp.targetX, sp.targetY - 220);
+        ctx.rotate(-sp.age * 0.055);
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.fillStyle = 'rgba(10, 6, 28, 0.72)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 210, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 30;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 225, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 4;
+        for (let k = 0; k < 8; k++) {
+          const a = (Math.PI * 2 * k) / 8;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 165, Math.sin(a) * 165);
+          ctx.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
+          ctx.stroke();
+        }
         ctx.restore();
       } else {
         const t = sp.age / sp.maxAge;
@@ -834,6 +1179,22 @@ export class VFXManager {
         ctx.beginPath();
         ctx.ellipse(0, 0, p.size * 0.65, p.size * 0.34, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'ember') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff7d6';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'spark_bolt') {
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-p.size * 0.9, -p.size * 0.25);
+        ctx.lineTo(-p.size * 0.15, p.size * 0.3);
+        ctx.lineTo(p.size * 0.2, -p.size * 0.3);
+        ctx.lineTo(p.size * 0.9, p.size * 0.2);
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.moveTo(0, -p.size * 0.8);

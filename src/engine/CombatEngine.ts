@@ -14,6 +14,7 @@ import {
 } from './constants';
 import { Fighter, type LocomotionEvents } from './Fighter';
 import type { InputManager } from './InputManager';
+import { STAGES } from './StageData';
 import type {
   Box,
   CalloutBanner,
@@ -136,7 +137,7 @@ export class CombatEngine {
     this.phaseFrames = 0;
     if (roundNum === 1) {
       this.announceText = 'ROUND 1';
-      this.announceSubtext = '绯月星穹神社';
+      this.announceSubtext = STAGES[this.config.stageId].nameZh;
       this.audio.playSfx('ann_round1', 0, 1.0, 0);
     } else if (roundNum === 2) {
       this.announceText = 'ROUND 2';
@@ -344,9 +345,9 @@ export class CombatEngine {
     // Resolve pushbox collision (no overlap & keep max camera distance <= 1560)
     this.resolvePushboxes();
 
-    // Update move-frame VFX & projectile spawns
-    this.updateMoveFrameTriggers(this.p1, 1);
-    this.updateMoveFrameTriggers(this.p2, 2);
+    // Update move-frame VFX, teleportation & projectile spawns
+    this.updateMoveFrameTriggers(this.p1, this.p2, 1);
+    this.updateMoveFrameTriggers(this.p2, this.p1, 2);
 
     // Update projectiles & projectile clashes
     this.stepProjectiles(dt);
@@ -391,6 +392,12 @@ export class CombatEngine {
       motion236: false,
       motion623: false,
       motion214: false,
+      motion22: false,
+      motion46Charge: false,
+      motion41236: false,
+      motionRapidAttack: false,
+      motion66: false,
+      motion44: false,
       doubleForward: false,
       doubleBack: false,
     };
@@ -463,9 +470,34 @@ export class CombatEngine {
     }
   }
 
-  private updateMoveFrameTriggers(f: Fighter, slot: 1 | 2): void {
+  private updateMoveFrameTriggers(f: Fighter, defender: Fighter, slot: 1 | 2): void {
     if (f.state !== 'attack' || !f.currentMove) return;
     const m = f.currentMove;
+
+    // Shadow-Blink Teleport resolution
+    if (m.teleport && !f.teleportDone && f.moveFrame === m.teleport.frame) {
+      f.teleportDone = true;
+      const tp = m.teleport;
+      this.vfx.spawnTeleportBurst(f.x, f.y - 210, f.accentColor);
+      this.audio.playSfx('dagger_slash', this.panForX(f.x), 0.9);
+      const approachDir: 1 | -1 = defender.x >= f.x ? 1 : -1;
+      if (tp.mode === 'behind') {
+        f.x = defender.x + approachDir * tp.offsetX;
+        f.y = GROUND_Y;
+        f.vy = 0;
+      } else if (tp.mode === 'front') {
+        f.x = defender.x - approachDir * tp.offsetX;
+        f.y = GROUND_Y;
+        f.vy = 0;
+      } else {
+        f.x = defender.x;
+        f.y = Math.max(GROUND_Y - 460, defender.y + tp.offsetY);
+        f.vy = 240;
+      }
+      f.x = Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, f.x));
+      f.facing = defender.x >= f.x ? 1 : -1;
+      this.vfx.spawnTeleportBurst(f.x, f.y - 210, f.accentColor);
+    }
 
     // Swing SFX + weapon-aligned tracking VFX at exact startup frame
     if (f.moveFrame === m.startup) {
@@ -475,32 +507,152 @@ export class CombatEngine {
       }
     }
 
-    // Spawn Projectile if applicable
-    if (m.spawnProjectile && !f.projectileSpawned && f.moveFrame >= m.spawnProjectile.spawnFrame) {
-      f.projectileSpawned = true;
+    // Extra impact visual/audio pulse on flurry multiHitFrames
+    if (
+      m.multiHitFrames &&
+      m.multiHitFrames.length > 1 &&
+      f.moveFrame > m.startup &&
+      m.multiHitFrames.includes(f.moveFrame)
+    ) {
+      if (m.vfx) {
+        this.vfx.spawnMoveVfx(f.x, f.y, f.facing, m.vfx, f.accentColor, slot, (m.vfxScale ?? 1.0) * 0.85);
+      }
+      this.audio.playSfx(m.sfxSwing, this.panForX(f.x), 0.68);
+    }
+
+    // Spawn Projectile(s) if applicable
+    if (m.spawnProjectile) {
       const sp = m.spawnProjectile;
-      this.projectiles.push({
-        id: this.nextEntityId++,
-        ownerSlot: slot,
-        charId: f.charId,
-        palette: f.palette,
-        kind: sp.kind,
-        x: f.x + f.facing * sp.offsetX,
-        y: f.y + sp.offsetY,
-        vx: f.facing * sp.speed,
-        facing: f.facing,
-        width: sp.width,
-        height: sp.height,
-        damage: sp.damage,
-        chipDamage: Math.round(sp.damage * 0.16),
-        hitstun: sp.hitstun,
-        blockstun: sp.blockstun,
-        color: f.accentColor,
-        scale: sp.scale ?? 1.0,
-        age: 0,
-        hitsRemaining: 1,
-        hitCooldown: 0,
-      });
+      if (sp.multiWaveFrames && sp.multiWaveOffsets) {
+        for (let wi = 0; wi < sp.multiWaveFrames.length; wi++) {
+          if (!f.spawnedWaveIndices.has(wi) && f.moveFrame >= sp.multiWaveFrames[wi]) {
+            f.spawnedWaveIndices.add(wi);
+            const dist = sp.multiWaveOffsets[wi] ?? 260;
+            const px = Math.max(STAGE_LEFT + 60, Math.min(STAGE_RIGHT - 60, f.x + f.facing * dist));
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              ownerSlot: slot,
+              charId: f.charId,
+              palette: f.palette,
+              kind: sp.kind,
+              behavior: 'pillar',
+              x: px,
+              y: GROUND_Y - sp.height * 0.5,
+              vx: 0,
+              vy: 0,
+              accelX: 0,
+              delayFrames: sp.delayFrames ?? 6,
+              maxAge: sp.maxAge ?? 38,
+              facing: f.facing,
+              width: sp.width,
+              height: sp.height,
+              damage: sp.damage,
+              chipDamage: Math.round(sp.damage * 0.16),
+              hitstun: sp.hitstun,
+              blockstun: sp.blockstun,
+              color: f.accentColor,
+              scale: sp.scale ?? 1.0,
+              age: 0,
+              hitsRemaining: sp.hits ?? 1,
+              hitCooldown: 0,
+            });
+          }
+        }
+      } else if (!f.projectileSpawned && f.moveFrame >= sp.spawnFrame) {
+        f.projectileSpawned = true;
+        const behavior = sp.behavior ?? 'linear';
+        if (sp.fanAngles && sp.fanAngles.length > 0) {
+          for (const ang of sp.fanAngles) {
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              ownerSlot: slot,
+              charId: f.charId,
+              palette: f.palette,
+              kind: sp.kind,
+              behavior,
+              x: f.x + f.facing * sp.offsetX,
+              y: f.y + sp.offsetY,
+              vx: f.facing * Math.cos(ang) * sp.speed,
+              vy: Math.sin(ang) * sp.speed,
+              accelX: (sp.accelX ?? 0) * f.facing,
+              delayFrames: 0,
+              maxAge: sp.maxAge ?? 110,
+              facing: f.facing,
+              width: sp.width,
+              height: sp.height,
+              damage: sp.damage,
+              chipDamage: Math.round(sp.damage * 0.16),
+              hitstun: sp.hitstun,
+              blockstun: sp.blockstun,
+              color: f.accentColor,
+              scale: sp.scale ?? 1.0,
+              age: 0,
+              hitsRemaining: sp.hits ?? 1,
+              hitCooldown: 0,
+            });
+          }
+        } else if (behavior === 'pillar') {
+          const px = Math.max(
+            STAGE_LEFT + 60,
+            Math.min(STAGE_RIGHT - 60, f.x + f.facing * (sp.groundOffsetDist ?? 360))
+          );
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            ownerSlot: slot,
+            charId: f.charId,
+            palette: f.palette,
+            kind: sp.kind,
+            behavior: 'pillar',
+            x: px,
+            y: GROUND_Y - sp.height * 0.5,
+            vx: 0,
+            vy: 0,
+            accelX: 0,
+            delayFrames: sp.delayFrames ?? 12,
+            maxAge: sp.maxAge ?? 44,
+            facing: f.facing,
+            width: sp.width,
+            height: sp.height,
+            damage: sp.damage,
+            chipDamage: Math.round(sp.damage * 0.16),
+            hitstun: sp.hitstun,
+            blockstun: sp.blockstun,
+            color: f.accentColor,
+            scale: sp.scale ?? 1.0,
+            age: 0,
+            hitsRemaining: sp.hits ?? 1,
+            hitCooldown: 0,
+          });
+        } else {
+          this.projectiles.push({
+            id: this.nextEntityId++,
+            ownerSlot: slot,
+            charId: f.charId,
+            palette: f.palette,
+            kind: sp.kind,
+            behavior,
+            x: f.x + f.facing * sp.offsetX,
+            y: f.y + sp.offsetY,
+            vx: f.facing * sp.speed,
+            vy: sp.vy ?? 0,
+            accelX: (sp.accelX ?? 0) * f.facing,
+            delayFrames: sp.delayFrames ?? 0,
+            maxAge: sp.maxAge ?? 115,
+            facing: f.facing,
+            width: sp.width,
+            height: sp.height,
+            damage: sp.damage,
+            chipDamage: Math.round(sp.damage * 0.16),
+            hitstun: sp.hitstun,
+            blockstun: sp.blockstun,
+            color: f.accentColor,
+            scale: sp.scale ?? 1.0,
+            age: 0,
+            hitsRemaining: sp.hits ?? 1,
+            hitCooldown: 0,
+          });
+        }
+      }
     }
   }
 
@@ -541,8 +693,23 @@ export class CombatEngine {
       const p = this.projectiles[i];
       p.age++;
       if (p.hitCooldown > 0) p.hitCooldown--;
+      if (p.behavior === 'boomerang') {
+        p.vx += p.accelX * dt;
+      }
+      if (p.behavior === 'pillar' && p.age === p.delayFrames) {
+        this.vfx.spawnGroundImpact(p.x, GROUND_Y, p.color);
+        this.camera.addShake(11, 0, -0.8);
+        this.audio.playSfx('flame_burst', this.panForX(p.x), 0.92);
+      }
       p.x += p.vx * dt;
-      if (p.x < -100 || p.x > STAGE_WIDTH + 100 || p.hitsRemaining <= 0) {
+      p.y += p.vy * dt;
+      if (
+        p.x < -120 ||
+        p.x > STAGE_WIDTH + 120 ||
+        p.y > GROUND_Y + 40 ||
+        p.age >= p.maxAge ||
+        p.hitsRemaining <= 0
+      ) {
         this.projectiles.splice(i, 1);
       }
     }
@@ -721,6 +888,7 @@ export class CombatEngine {
     if (!hurt) return;
     for (const p of this.projectiles) {
       if (p.ownerSlot === defender.slot || p.hitsRemaining <= 0 || p.hitCooldown > 0) continue;
+      if (p.behavior === 'pillar' && p.age < p.delayFrames) continue;
       const pBox: Box = {
         x: p.x - p.width * 0.5,
         y: p.y - p.height * 0.5,
@@ -730,6 +898,7 @@ export class CombatEngine {
       if (!boxesOverlap(pBox, hurt)) continue;
 
       p.hitsRemaining--;
+      p.hitCooldown = p.behavior === 'boomerang' ? 16 : 10;
       const attacker = p.ownerSlot === 1 ? this.p1 : this.p2;
       const isBlocking = defender.canBlock(defInput);
 
@@ -762,8 +931,13 @@ export class CombatEngine {
         defender.knockdownSlamFrames = 0;
         defender.hitShakeFrames = 10;
         defender.knockdownBounced = false;
-        defender.vx = p.facing * 320;
-        if (!defender.isGrounded) defender.vy = -480;
+        defender.vx = p.behavior === 'pillar' ? p.facing * 200 : p.facing * 320;
+        if (p.behavior === 'pillar') {
+          defender.vy = -780;
+          if (defender.y >= GROUND_Y) defender.y = GROUND_Y - 2;
+        } else if (!defender.isGrounded) {
+          defender.vy = -480;
+        }
 
         this.hitstopFrames = 7;
         this.camera.addShake(11, p.facing, 0);

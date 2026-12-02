@@ -67,6 +67,8 @@ export class Fighter {
   moveHitConnected = false;
   moveCanCancel = false;
   projectileSpawned = false;
+  teleportDone = false;
+  spawnedWaveIndices = new Set<number>();
   triggeredMultiHits = new Set<number>();
 
   hitstunFrames = 0;
@@ -140,6 +142,8 @@ export class Fighter {
     this.moveHitConnected = false;
     this.moveCanCancel = false;
     this.projectileSpawned = false;
+    this.teleportDone = false;
+    this.spawnedWaveIndices.clear();
     this.triggeredMultiHits.clear();
     this.hitstunFrames = 0;
     this.knockdownFrames = 0;
@@ -270,6 +274,7 @@ export class Fighter {
       ...(ov.activeVelocityY !== undefined ? { activeVelocityY: ov.activeVelocityY } : {}),
       ...(ov.multiHitFrames !== undefined ? { multiHitFrames: ov.multiHitFrames } : {}),
       ...(ov.vfxScale !== undefined ? { vfxScale: ov.vfxScale } : {}),
+      ...(ov.teleport ? { teleport: { ...ov.teleport } } : {}),
       ...(base.spawnProjectile
         ? {
             spawnProjectile: {
@@ -299,6 +304,8 @@ export class Fighter {
     this.moveHitConnected = false;
     this.moveCanCancel = false;
     this.projectileSpawned = false;
+    this.teleportDone = false;
+    this.spawnedWaveIndices.clear();
     this.triggeredMultiHits.clear();
     this.attackLungeX = 0;
 
@@ -343,9 +350,20 @@ export class Fighter {
     const anyAttack = input.lightPressed || input.mediumPressed || input.heavyPressed;
     if (anyAttack) {
       const motionTier: SpecialTier = input.heavyPressed ? 'heavy' : input.mediumPressed ? 'medium' : 'light';
-      if (input.motion623) return { moveId: 'special_2', tier: motionTier };
-      if (input.motion236) return { moveId: 'special_1', tier: motionTier };
-      if (input.motion214) return { moveId: 'special_3', tier: motionTier };
+      const style = this.profile.inputStyle;
+      if (style === 'classic') {
+        if (input.motion623) return { moveId: 'special_2', tier: motionTier };
+        if (input.motion236) return { moveId: 'special_1', tier: motionTier };
+        if (input.motion214) return { moveId: 'special_3', tier: motionTier };
+      } else if (style === 'brawler') {
+        if (input.motion46Charge) return { moveId: 'special_2', tier: motionTier };
+        if (input.motion22) return { moveId: 'special_1', tier: motionTier };
+        if (input.motionRapidAttack || input.motion41236) return { moveId: 'special_3', tier: motionTier };
+      } else if (style === 'shinobi') {
+        if (input.motion22) return { moveId: 'special_2', tier: motionTier };
+        if (input.motion66) return { moveId: 'special_1', tier: motionTier };
+        if (input.motion44) return { moveId: 'special_3', tier: motionTier };
+      }
     }
 
     if (input.down) {
@@ -432,10 +450,10 @@ export class Fighter {
     }
 
     if (this.state === 'block_high') {
-      return this.charId === 'rin' ? 'guard' : 'stance';
+      return this.profile.blockPose;
     }
     if (this.state === 'victory') {
-      return this.charId === 'rin' ? 'thrust' : 'heroic';
+      return this.profile.victoryPose;
     }
 
     const idleIdx = Math.floor(this.animTick / 10) % 4;
@@ -467,6 +485,17 @@ export class Fighter {
       const airMove = this.resolveMoveInput(input);
       if (airMove && this.startMove(airMove.moveId, airMove.tier)) {
         this.vx *= 0.78;
+        return events;
+      }
+    }
+
+    // Allow seamless attack canceling out of forward/back dash start (`→→ + J` for Shinobi!)
+    if (
+      (this.state === 'dash_fwd' || (this.state === 'dash_back' && this.stateFrame <= 5)) &&
+      (input.lightPressed || input.mediumPressed || input.heavyPressed || input.specialPressed || input.superPressed)
+    ) {
+      const dashMove = this.resolveMoveInput(input);
+      if (dashMove && this.startMove(dashMove.moveId, dashMove.tier)) {
         return events;
       }
     }

@@ -1,3 +1,4 @@
+import argparse
 import os
 import math
 import subprocess
@@ -584,6 +585,125 @@ def build_bgm_victory() -> np.ndarray:
 
 
 # ==============================================================================
+# BGM 4: STAGE 2 — CELESTIAL NEO-SKYBRIDGE (172 BPM Cyberpunk-Orchestral)
+# ==============================================================================
+def build_bgm_battle_2() -> np.ndarray:
+    bpm = 172.0
+    beat = 60.0 / bpm
+    bars = 32
+    loop_dur = bars * 4 * beat
+    tail = 1.6
+    buf = np.zeros((int(SR * (loop_dur + tail)), 2), dtype=np.float32)
+
+    kick = make_kick()
+    snare = make_snare()
+    hat_c = make_hat(False)
+    hat_o = make_hat(True)
+    crash_l, crash_r = make_crash()
+
+    # C# minor cyberpunk progression (C#m -> A -> B -> G#m7 -> A -> B -> C#m -> G#7)
+    prog_intro = [37, 37, 33, 35]
+    prog_verse = [37, 33, 35, 32]
+    prog_pre = [33, 35, 37, 32]
+    prog_chorus = [33, 35, 37, 40, 33, 35, 32, 37]
+
+    chorus_mel_a = [
+        (0.0, 73, 1.0), (1.0, 76, 1.0), (2.0, 80, 1.5), (3.5, 83, 0.5),
+        (4.0, 81, 1.5), (5.5, 80, 1.0), (6.5, 76, 1.5),
+        (8.0, 75, 1.0), (9.0, 76, 1.0), (10.0, 80, 1.0), (11.0, 85, 1.0),
+        (12.0, 83, 2.0), (14.0, 80, 1.0), (15.0, 78, 1.0),
+    ]
+    chorus_mel_b = [
+        (0.0, 76, 1.0), (1.0, 80, 1.0), (2.0, 85, 2.0),
+        (4.0, 83, 1.0), (5.0, 81, 1.0), (6.0, 80, 1.0), (7.0, 76, 1.0),
+        (8.0, 78, 1.5), (9.5, 76, 1.0), (10.5, 75, 1.5),
+        (12.0, 73, 3.0), (15.0, 80, 1.0),
+    ]
+
+    for bar in range(bars):
+        t0 = bar * 4 * beat
+        if bar < 4:
+            root = prog_intro[bar % 4]
+            section = "intro"
+        elif bar < 12:
+            root = prog_verse[(bar - 4) % 4]
+            section = "verse"
+        elif bar < 16:
+            root = prog_pre[(bar - 12) % 4]
+            section = "pre"
+        else:
+            root = prog_chorus[(bar - 16) % 8]
+            section = "chorus"
+
+        # 1. Driving 16th-note Neon Arp + Syncopated Sub-Bass
+        arp_intervals = [24, 31, 36, 39]
+        for step in range(16):
+            st = t0 + step * (beat * 0.25)
+            if step % 2 == 0:
+                b_note = root + (12 if step in (6, 14) else 0)
+                b_sig = synth_bass(b_note, beat * 0.42)
+                add_stereo(buf, st, b_sig, b_sig, pan=0.0, gain=0.72)
+
+            if section in ("intro", "chorus") or (section == "verse" and step % 2 == 0):
+                arp_note = root + arp_intervals[step % 4]
+                al, ar = synth_supersaw(arp_note, beat * 0.21, detune_cents=10.0, brightness=7200.0)
+                arp_pan = -0.45 + 0.9 * ((step % 4) / 3.0)
+                add_stereo(buf, st, al, ar, pan=arp_pan, gain=0.28 if section == "verse" else 0.36)
+
+        if section in ("chorus", "pre"):
+            for eighth in (0, 3, 6):
+                gl, gr = synth_power_guitar(root + 12, beat * 0.45, drive=5.5)
+                add_stereo(buf, t0 + eighth * beat * 0.5, gl, gr, pan=0.0, gain=0.52)
+
+        # 2. Breakbeat / Cyber Drum Groove
+        if bar in (0, 8, 16, 24):
+            add_stereo(buf, t0, crash_l, crash_r, pan=-0.15, gain=0.62)
+
+        for b in range(4):
+            bt = t0 + b * beat
+            if section == "chorus":
+                add_stereo(buf, bt, kick, kick, pan=0.0, gain=0.90)
+                if b == 1:
+                    add_stereo(buf, bt + beat * 0.5, kick, kick, pan=0.0, gain=0.78)
+                elif b == 2:
+                    add_stereo(buf, bt + beat * 0.75, kick, kick, pan=0.0, gain=0.80)
+                if b in (1, 3):
+                    add_stereo(buf, bt, snare, snare, pan=0.0, gain=0.88)
+                add_stereo(buf, bt, hat_o if b == 3 else hat_c, hat_o if b == 3 else hat_c, pan=0.35, gain=0.52)
+                add_stereo(buf, bt + beat * 0.5, hat_c, hat_c, pan=0.35, gain=0.45)
+            elif section == "pre" and bar == 15 and b >= 2:
+                for sub in range(4):
+                    add_stereo(buf, bt + sub * beat * 0.25, snare, snare, pan=0.0, gain=0.65 + sub * 0.08)
+            else:
+                if b in (0, 2) or (b == 1 and bar % 2 == 1):
+                    add_stereo(buf, bt, kick, kick, pan=0.0, gain=0.85)
+                if b in (1, 3):
+                    add_stereo(buf, bt, snare, snare, pan=0.0, gain=0.82)
+                add_stereo(buf, bt + beat * 0.5, hat_c, hat_c, pan=0.3, gain=0.42)
+
+        if section in ("pre", "chorus"):
+            pl, pr = synth_pad_chord([root + 12, root + 19, root + 24, root + 27], 4 * beat + 0.1)
+            add_stereo(buf, t0, pl, pr, pan=0.0, gain=0.42)
+
+    for block_idx, base_bar in enumerate([16, 20, 24, 28]):
+        bt0 = base_bar * 4 * beat
+        mel = chorus_mel_a if block_idx % 2 == 0 else chorus_mel_b
+        for pos, mn, nd in mel:
+            sl, sr = synth_supersaw(mn, nd * beat, detune_cents=18.0, brightness=7200.0)
+            add_stereo(buf, bt0 + pos * beat, sl, sr, pan=0.1, gain=0.72)
+            if block_idx >= 2:
+                hl, hr = synth_supersaw(mn + 7, nd * beat, detune_cents=14.0, brightness=5200.0)
+                add_stereo(buf, bt0 + pos * beat, hl, hr, pan=-0.25, gain=0.34)
+
+    buf = fft_reverb(buf, decay_sec=0.85, wet=0.18)
+    n_loop = int(SR * loop_dur)
+    out = buf[:n_loop].copy()
+    tail_len = min(int(SR * tail), buf.shape[0] - n_loop, n_loop)
+    out[:tail_len] += buf[n_loop:n_loop + tail_len]
+    return master_limit(out)
+
+
+# ==============================================================================
 # LAYERED FIGHTING GAME SFX GENERATORS
 # ==============================================================================
 def sfx_ui_move() -> np.ndarray:
@@ -817,16 +937,104 @@ def sfx_skid() -> np.ndarray:
     return master_limit(np.stack([sig, np.roll(sig, 12)], axis=-1), ceiling=0.72)
 
 
-def main() -> None:
-    print("[Audio] Synthesizing BGM tracks...")
-    write_mp3(os.path.join(OUT_DIR, "bgm_menu.mp3"), build_bgm_menu())
-    print("  -> bgm_menu.mp3 ready")
-    write_mp3(os.path.join(OUT_DIR, "bgm_battle.mp3"), build_bgm_battle())
-    print("  -> bgm_battle.mp3 ready")
-    write_mp3(os.path.join(OUT_DIR, "bgm_victory.mp3"), build_bgm_victory())
-    print("  -> bgm_victory.mp3 ready")
+def sfx_punch_whoosh(heavy: bool = False) -> np.ndarray:
+    dur = 0.28 if heavy else 0.16
+    n = int(SR * dur)
+    t = np.arange(n, dtype=np.float32) / SR
+    rng = np.random.default_rng(731 if heavy else 730)
+    noise = rng.standard_normal(n).astype(np.float32)
+    low = biquad_bandpass(noise, 140, 560 if heavy else 440) * np.sin(np.pi * t / dur) * (0.9 if heavy else 0.72)
+    crack = biquad_bandpass(noise, 900, 3800) * np.exp(-t * (16 if heavy else 26)) * (0.65 if heavy else 0.50)
+    sub = np.sin(np.cumsum(2 * np.pi * ((180 if heavy else 140) * np.exp(-t * 14) + 45) / SR)) * np.exp(-t * 14) * (0.62 if heavy else 0.35)
+    sig = low + crack + sub
+    return master_limit(np.stack([sig, np.roll(sig, 14)], axis=-1))
 
-    print("[Audio] Synthesizing 25 layered SFX...")
+
+def sfx_flame_burst() -> np.ndarray:
+    dur = 0.48
+    n = int(SR * dur)
+    t = np.arange(n, dtype=np.float32) / SR
+    rng = np.random.default_rng(742)
+    noise = rng.standard_normal(n).astype(np.float32)
+    roar = np.tanh(bandlimited_saw(155, dur) * 2.8) * np.exp(-t * 5.0) * 0.45
+    whoosh = biquad_bandpass(noise, 420, 4800) * np.exp(-t * 4.5) * np.sin(np.pi * (t / dur) ** 0.5) * 0.85
+    sweep = np.sin(np.cumsum(2 * np.pi * (920 * np.exp(-t * 6.5) + 140) / SR)) * np.exp(-t * 6.5) * 0.55
+    sig = roar + whoosh + sweep
+    return master_limit(fft_reverb(np.stack([sig, np.roll(sig, 19)], axis=-1), 0.48, 0.22))
+
+
+def sfx_dagger_slash() -> np.ndarray:
+    dur = 0.22
+    n = int(SR * dur)
+    t = np.arange(n, dtype=np.float32) / SR
+    rng = np.random.default_rng(743)
+    noise = rng.standard_normal(n).astype(np.float32)
+    zip_hi = biquad_bandpass(noise, 2600, 11500) * np.exp(-t * 18) * 0.72
+    ring = (np.sin(2 * np.pi * 2450 * t) + 0.65 * np.sin(2 * np.pi * 3920 * t)) * np.exp(-t * 22) * 0.38
+    volt = np.sin(np.cumsum(2 * np.pi * (3400 * np.exp(-t * 14) + 650) / SR)) * np.exp(-t * 16) * 0.34
+    sig = zip_hi + ring + volt
+    return master_limit(fft_reverb(np.stack([sig, np.roll(sig, 11)], axis=-1), 0.28, 0.16))
+
+
+def sfx_super_flame() -> np.ndarray:
+    dur = 1.40
+    n = int(SR * dur)
+    buf = np.zeros((n, 2), dtype=np.float32)
+    for i, pos in enumerate([0.04, 0.18, 0.32, 0.46]):
+        f = sfx_flame_burst()
+        add_stereo(buf, pos, f[: min(len(f), n - int(pos * SR)), 0], f[: min(len(f), n - int(pos * SR)), 1], pan=-0.45 + i * 0.3, gain=0.78)
+    boom = sfx_vs_clash()
+    idx = int(0.60 * SR)
+    add_stereo(buf, 0.60, boom[: n - idx, 0], boom[: n - idx, 1], gain=0.98)
+    return master_limit(fft_reverb(buf, 1.2, 0.26))
+
+
+def sfx_super_thunder() -> np.ndarray:
+    dur = 1.38
+    n = int(SR * dur)
+    buf = np.zeros((n, 2), dtype=np.float32)
+    for i, pos in enumerate([0.04, 0.14, 0.24, 0.34, 0.44]):
+        d = sfx_dagger_slash()
+        add_stereo(buf, pos, d[:, 0], d[:, 1], pan=-0.65 + i * 0.32, gain=0.82)
+    boom = sfx_vs_clash()
+    idx = int(0.56 * SR)
+    add_stereo(buf, 0.56, boom[: n - idx, 0], boom[: n - idx, 1], gain=0.95)
+    return master_limit(fft_reverb(buf, 1.0, 0.24))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Synthesize game BGMs and SFX.")
+    parser.add_argument("--new-only", action="store_true", help="Only synthesize new Stage 2 BGM and Enka/Kirisame SFX")
+    args = parser.parse_args()
+
+    if not args.new_only:
+        print("[Audio] Synthesizing BGM tracks...")
+        write_mp3(os.path.join(OUT_DIR, "bgm_menu.mp3"), build_bgm_menu())
+        print("  -> bgm_menu.mp3 ready")
+        write_mp3(os.path.join(OUT_DIR, "bgm_battle.mp3"), build_bgm_battle())
+        print("  -> bgm_battle.mp3 ready")
+        write_mp3(os.path.join(OUT_DIR, "bgm_victory.mp3"), build_bgm_victory())
+        print("  -> bgm_victory.mp3 ready")
+
+    write_mp3(os.path.join(OUT_DIR, "bgm_battle_2.mp3"), build_bgm_battle_2())
+    print("  -> bgm_battle_2.mp3 ready")
+
+    new_sfx = {
+        "punch_light.mp3": sfx_punch_whoosh(False),
+        "punch_heavy.mp3": sfx_punch_whoosh(True),
+        "flame_burst.mp3": sfx_flame_burst(),
+        "dagger_slash.mp3": sfx_dagger_slash(),
+        "super_flame.mp3": sfx_super_flame(),
+        "super_thunder.mp3": sfx_super_thunder(),
+    }
+
+    if args.new_only:
+        for fname, audio in new_sfx.items():
+            write_mp3(os.path.join(SFX_DIR, fname), audio)
+        print(f"[Audio] Generated bgm_battle_2.mp3 and {len(new_sfx)} new SFX successfully!")
+        return
+
+    print("[Audio] Synthesizing all layered SFX...")
     sfx_map = {
         "ui_move.mp3": sfx_ui_move(),
         "ui_confirm.mp3": sfx_ui_confirm(),
@@ -855,10 +1063,11 @@ def main() -> None:
         "super_rin_slash.mp3": sfx_super_finisher("rin"),
         "super_lia_beam.mp3": sfx_super_finisher("lia"),
         "ko_finish.mp3": sfx_ko_finish(),
+        **new_sfx,
     }
     for fname, audio in sfx_map.items():
         write_mp3(os.path.join(SFX_DIR, fname), audio)
-    print(f"[Audio] Generated 3 BGMs and {len(sfx_map)} SFX successfully!")
+    print(f"[Audio] Generated 4 BGMs and {len(sfx_map)} SFX successfully!")
 
 
 if __name__ == "__main__":

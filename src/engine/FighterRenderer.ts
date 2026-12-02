@@ -1,3 +1,4 @@
+import { CHARACTER_ORDER } from './CharacterData';
 import { MAX_TENSION } from './constants';
 import type { Fighter } from './Fighter';
 import type { CharacterId, PaletteSlot, SpritePoseKey } from './types';
@@ -22,24 +23,29 @@ export class FighterRenderer {
   private sets: Record<CharacterId, CharacterSpriteSet> = {
     rin: { meta: {}, p1: {}, p2: {}, ready: false },
     lia: { meta: {}, p1: {}, p2: {}, ready: false },
+    enka: { meta: {}, p1: {}, p2: {}, ready: false },
+    kirisame: { meta: {}, p1: {}, p2: {}, ready: false },
   };
+  private requiredChars: CharacterId[];
   private flashCanvas: HTMLCanvasElement;
   private flashCtx: CanvasRenderingContext2D;
   private tick = 0;
 
-  constructor() {
+  constructor(charsToLoad: CharacterId[] = CHARACTER_ORDER) {
     this.flashCanvas = document.createElement('canvas');
     this.flashCanvas.width = 640;
     this.flashCanvas.height = 680;
     const c = this.flashCanvas.getContext('2d');
     if (!c) throw new Error('Unable to create offscreen flash canvas');
     this.flashCtx = c;
-    void this.loadCharacter('rin');
-    void this.loadCharacter('lia');
+    this.requiredChars = Array.from(new Set(charsToLoad));
+    for (const cid of this.requiredChars) {
+      void this.loadCharacter(cid);
+    }
   }
 
   get isReady(): boolean {
-    return this.sets.rin.ready && this.sets.lia.ready;
+    return this.requiredChars.every((cid) => this.sets[cid].ready);
   }
 
   private async loadCharacter(charId: CharacterId): Promise<void> {
@@ -49,7 +55,9 @@ export class FighterRenderer {
       const meta = (await res.json()) as Record<string, SpriteMetaEntry>;
       this.sets[charId].meta = meta;
 
-      const jobs: Promise<void>[] = [];
+      const jobs: Promise<void>[] = [
+        this.loadImage(`/assets/images/${charId}_cutin.png`).then(() => undefined),
+      ];
       for (const [pose, entry] of Object.entries(meta)) {
         jobs.push(
           this.loadImage(`${base}/${entry.file}`).then((img) => {

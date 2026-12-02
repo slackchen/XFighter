@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { audioManager } from './engine/AudioManager';
+import { STAGES } from './engine/StageData';
 import type { GameMode, MatchConfig } from './engine/types';
 import { BattleScreen } from './ui/BattleScreen';
 import { CharacterSelect } from './ui/CharacterSelect';
@@ -11,6 +12,7 @@ type ScreenName = 'title' | 'select' | 'vs' | 'battle';
 
 const DEFAULT_CONFIG: MatchConfig = {
   mode: 'arcade',
+  stageId: 'shrine',
   aiDifficulty: 'arcade',
   p1Char: 'rin',
   p2Char: 'lia',
@@ -38,8 +40,8 @@ export default function App() {
   const handleVsComplete = useCallback(() => {
     setBattleKey((k) => k + 1);
     setScreen('battle');
-    void audioManager.playBgm('bgm_battle', true, 0.45);
-  }, []);
+    void audioManager.playBgm(STAGES[matchConfig.stageId].bgmKey, true, 0.45);
+  }, [matchConfig.stageId]);
 
   const handleReturnToSelect = useCallback(() => {
     setHitboxDebug(false);
@@ -55,8 +57,8 @@ export default function App() {
 
   const handleRematch = useCallback(() => {
     setBattleKey((k) => k + 1);
-    void audioManager.playBgm('bgm_battle', true, 0.35);
-  }, []);
+    void audioManager.playBgm(STAGES[matchConfig.stageId].bgmKey, true, 0.35);
+  }, [matchConfig.stageId]);
 
   return (
     <div className="viewport-shell">
@@ -65,6 +67,7 @@ export default function App() {
           <TitleScreen
             onSelectMode={handleSelectMode}
             onOpenSettings={() => setShowTitleSettings(true)}
+            disabled={showTitleSettings}
           />
         )}
 

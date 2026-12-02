@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import { Camera } from '../engine/Camera';
+import { CHARACTERS } from '../engine/CharacterData';
 import { CombatEngine } from '../engine/CombatEngine';
 import { FIXED_DT, LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../engine/constants';
 import { FighterRenderer } from '../engine/FighterRenderer';
 import { InputManager } from '../engine/InputManager';
+import { STAGES } from '../engine/StageData';
 import { StageRenderer } from '../engine/StageRenderer';
 import type { CombatHudSnapshot, MatchConfig } from '../engine/types';
 import { VFXManager } from '../engine/VFXManager';
@@ -37,48 +39,53 @@ export function BattleScreen({
   pausedRef.current = paused;
 
   const engineRef = useRef<CombatEngine | null>(null);
-  const [hud, setHud] = useState<CombatHudSnapshot>(() => ({
-    phase: 'ROUND_ANNOUNCE',
-    roundNumber: 1,
-    timerSeconds: 99,
-    announceText: 'ROUND 1',
-    announceSubtext: '绯月星穹神社',
-    winnerSlot: 0,
-    winReason: '',
-    p1: {
-      charId: config.p1Char,
-      palette: config.p1Palette,
-      hp: 1000,
-      maxHp: 1000,
-      trailingHp: 1000,
-      tension: 0,
-      comboCount: 0,
-      comboDamage: 0,
-      roundsWon: 0,
-      hitFlash: 0,
-      isHurt: false,
-    },
-    p2: {
-      charId: config.p2Char,
-      palette: config.p2Palette,
-      hp: 950,
-      maxHp: 950,
-      trailingHp: 950,
-      tension: 0,
-      comboCount: 0,
-      comboDamage: 0,
-      roundsWon: 0,
-      hitFlash: 0,
-      isHurt: false,
-    },
-    superCutin: null,
-    p1Callout: null,
-    p2Callout: null,
-  }));
+  const [hud, setHud] = useState<CombatHudSnapshot>(() => {
+    const p1MaxHp = CHARACTERS[config.p1Char].maxHp;
+    const p2MaxHp = CHARACTERS[config.p2Char].maxHp;
+    return {
+      phase: 'ROUND_ANNOUNCE',
+      roundNumber: 1,
+      timerSeconds: 99,
+      announceText: 'ROUND 1',
+      announceSubtext: STAGES[config.stageId].nameZh,
+      winnerSlot: 0,
+      winReason: '',
+      p1: {
+        charId: config.p1Char,
+        palette: config.p1Palette,
+        hp: p1MaxHp,
+        maxHp: p1MaxHp,
+        trailingHp: p1MaxHp,
+        tension: 0,
+        comboCount: 0,
+        comboDamage: 0,
+        roundsWon: 0,
+        hitFlash: 0,
+        isHurt: false,
+      },
+      p2: {
+        charId: config.p2Char,
+        palette: config.p2Palette,
+        hp: p2MaxHp,
+        maxHp: p2MaxHp,
+        trailingHp: p2MaxHp,
+        tension: 0,
+        comboCount: 0,
+        comboDamage: 0,
+        roundsWon: 0,
+        hitFlash: 0,
+        isHurt: false,
+      },
+      superCutin: null,
+      p1Callout: null,
+      p2Callout: null,
+    };
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
+        if (engineRef.current?.phase === 'MATCH_OVER') return;
         e.preventDefault();
         setPaused((p) => {
           const next = !p;
@@ -100,8 +107,8 @@ export function BattleScreen({
     const input = new InputManager(config.mode !== 'versus');
     const camera = new Camera();
     const vfx = new VFXManager();
-    const stageRenderer = new StageRenderer();
-    const fighterRenderer = new FighterRenderer();
+    const stageRenderer = new StageRenderer(config.stageId);
+    const fighterRenderer = new FighterRenderer([config.p1Char, config.p2Char]);
     const engine = new CombatEngine(config, input, camera, vfx, audioManager);
     engineRef.current = engine;
 
@@ -189,7 +196,7 @@ export function BattleScreen({
     if (engineRef.current) {
       engineRef.current.resetMatch();
       setHud(engineRef.current.getHudSnapshot());
-      void audioManager.playBgm('bgm_battle', true, 0.35);
+      void audioManager.playBgm(STAGES[config.stageId].bgmKey, true, 0.35);
     } else {
       onRematch();
     }
@@ -211,6 +218,7 @@ export function BattleScreen({
       <BattleHUD
         hud={hud}
         mode={config.mode}
+        isPaused={paused}
         onOpenPause={() => {
           setPaused(true);
           audioManager.playSfx('ui_confirm', 0, 0.8);

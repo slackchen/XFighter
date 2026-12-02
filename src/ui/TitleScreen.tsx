@@ -6,6 +6,7 @@ import type { GameMode } from '../engine/types';
 interface TitleScreenProps {
   onSelectMode: (mode: GameMode) => void;
   onOpenSettings: () => void;
+  disabled?: boolean;
 }
 
 interface MenuItem {
@@ -46,12 +47,12 @@ const MENU_ITEMS: MenuItem[] = [
     id: 'settings',
     labelZh: '出招指南与音效设置',
     labelEn: 'MOVE LIST & AUDIO',
-    sub: '查看双女主出招表与音量调节',
+    sub: '查看全角色出招表与音量调节',
     icon: BookOpen,
   },
 ];
 
-export function TitleScreen({ onSelectMode, onOpenSettings }: TitleScreenProps) {
+export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: TitleScreenProps) {
   const [unlocked, setUnlocked] = useState(() => audioManager.isUnlocked());
   const [focusIdx, setFocusIdx] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -134,7 +135,9 @@ export function TitleScreen({ onSelectMode, onOpenSettings }: TitleScreenProps) 
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (disabled) return;
       if (!unlocked) {
+        e.preventDefault();
         activateUnlock();
         return;
       }
@@ -152,7 +155,14 @@ export function TitleScreen({ onSelectMode, onOpenSettings }: TitleScreenProps) 
           audioManager.playSfx('ui_move', 0, 0.75);
           return next;
         });
-      } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyJ') {
+      } else if (
+        (e.code === 'Enter' ||
+          e.code === 'Space' ||
+          e.code === 'KeyJ' ||
+          e.code === 'Numpad1' ||
+          e.code === 'Comma') &&
+        !e.repeat
+      ) {
         e.preventDefault();
         triggerMenuItem(focusIdx);
       }
@@ -465,7 +475,7 @@ export function TitleScreen({ onSelectMode, onOpenSettings }: TitleScreenProps) 
           letterSpacing: '0.08em',
         }}
       >
-        ↑↓ 选择模式 · Enter / 鼠标点击确认
+        W/S 或 ↑/↓ 选择模式 · J / Enter / Space 确认
       </div>
     </div>
   );
