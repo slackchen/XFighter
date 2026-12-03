@@ -135,6 +135,12 @@ export class CombatEngine {
 
     this.phase = 'ROUND_ANNOUNCE';
     this.phaseFrames = 0;
+    for (const f of [this.p1, this.p2]) {
+      if (f.profile.introTimeline && f.profile.introTimeline.length > 0) {
+        f.state = 'intro';
+        f.stateFrame = 0;
+      }
+    }
     if (roundNum === 1) {
       this.announceText = 'ROUND 1';
       this.announceSubtext = STAGES[this.config.stageId].nameZh;
@@ -800,6 +806,8 @@ export class CombatEngine {
       defender.hp = Math.max(1, defender.hp - move.chipDamage);
       defender.state = defInput.down ? 'block_low' : 'block_high';
       defender.hitstunFrames = move.blockstun;
+      defender.blockstunElapsed = 0;
+      defender.blockstunTotal = Math.max(1, move.blockstun);
       defender.vx = attacker.facing * (move.pushback * 6.5);
       if (defender.x <= STAGE_LEFT + 25 || defender.x >= STAGE_RIGHT - 25) {
         attacker.vx = -attacker.facing * (move.pushback * 4.5);
@@ -934,6 +942,8 @@ export class CombatEngine {
         defender.hp = Math.max(1, defender.hp - p.chipDamage);
         defender.state = defInput.down ? 'block_low' : 'block_high';
         defender.hitstunFrames = p.blockstun;
+        defender.blockstunElapsed = 0;
+        defender.blockstunTotal = Math.max(1, p.blockstun);
         defender.vx = p.facing * 280;
         this.vfx.spawnGuardSpark(defender.x, defender.y - 210, defender.facing, defender.accentColor);
         this.audio.playSfx('guard_block', this.panForX(p.x), 0.9);

@@ -19,6 +19,11 @@ type CharacterSpriteSet = {
   ready: boolean;
 };
 
+export interface FighterRenderSlot {
+  charId: CharacterId;
+  palette: PaletteSlot;
+}
+
 export class FighterRenderer {
   private sets: Record<CharacterId, CharacterSpriteSet> = {
     rin: { meta: {}, p1: {}, p2: {}, ready: false },
@@ -33,7 +38,7 @@ export class FighterRenderer {
   private flashCtx: CanvasRenderingContext2D;
   private tick = 0;
 
-  constructor(charsToLoad: CharacterId[] = CHARACTER_ORDER) {
+  constructor(charsToLoad: CharacterId[] = CHARACTER_ORDER, activeSlots?: FighterRenderSlot[]) {
     this.flashCanvas = document.createElement('canvas');
     this.flashCanvas.width = 640;
     this.flashCanvas.height = 680;
@@ -42,7 +47,16 @@ export class FighterRenderer {
     this.flashCtx = c;
     this.requiredChars = Array.from(new Set(charsToLoad));
     for (const cid of this.requiredChars) {
-      void this.loadCharacter(cid);
+      let needP1 = true;
+      let needP2 = true;
+      if (activeSlots && activeSlots.length > 0) {
+        const matching = activeSlots.filter((s) => s.charId === cid);
+        if (matching.length > 0) {
+          needP1 = matching.some((s) => s.palette === 1);
+          needP2 = matching.some((s) => s.palette === 2);
+        }
+      }
+      void this.loadCharacter(cid, needP1, needP2);
     }
   }
 
@@ -50,7 +64,7 @@ export class FighterRenderer {
     return this.requiredChars.every((cid) => this.sets[cid].ready);
   }
 
-  private async loadCharacter(charId: CharacterId): Promise<void> {
+  private async loadCharacter(charId: CharacterId, needP1 = true, needP2 = true): Promise<void> {
     try {
       const base = `/assets/images/${charId}_sprites`;
       const res = await fetch(`${base}/meta.json`);
@@ -61,16 +75,20 @@ export class FighterRenderer {
         this.loadImage(`/assets/images/${charId}_cutin.png`).then(() => undefined),
       ];
       for (const [pose, entry] of Object.entries(meta)) {
-        jobs.push(
-          this.loadImage(`${base}/${entry.file}`).then((img) => {
-            this.sets[charId].p1[pose] = img;
-          })
-        );
-        jobs.push(
-          this.loadImage(`${base}/${entry.fileP2}`).then((img) => {
-            this.sets[charId].p2[pose] = img;
-          })
-        );
+        if (needP1) {
+          jobs.push(
+            this.loadImage(`${base}/${entry.file}`).then((img) => {
+              this.sets[charId].p1[pose] = img;
+            })
+          );
+        }
+        if (needP2) {
+          jobs.push(
+            this.loadImage(`${base}/${entry.fileP2}`).then((img) => {
+              this.sets[charId].p2[pose] = img;
+            })
+          );
+        }
       }
       await Promise.all(jobs);
       this.sets[charId].ready = true;

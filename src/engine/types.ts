@@ -37,6 +37,8 @@ export type SpritePoseKey =
   | 'idle_1'
   | 'idle_2'
   | 'idle_3'
+  | 'idle_4'
+  | 'idle_5'
   | 'walk_fwd_0'
   | 'walk_fwd_1'
   | 'walk_fwd_2'
@@ -57,14 +59,66 @@ export type SpritePoseKey =
   | 'run_1'
   | 'run_2'
   | 'run_3'
+  | 'crouch_enter'
+  | 'crouch_real'
   | 'crouch_0'
   | 'crouch_1'
   | 'jumpsquat'
   | 'jump_rise'
+  | 'jump_apex'
   | 'jump_fall'
   | 'land_heavy'
   | 'dash_brake'
   | 'backdash'
+  | 'block_high'
+  | 'block_high_hit'
+  | 'block_low'
+  | 'block_low_hit'
+  | 'hurt_real'
+  | 'knockdown_real'
+  | 'victory_real'
+  | 'atk_5l_prep'
+  | 'atk_5l'
+  | 'atk_5l_follow'
+  | 'atk_5m_prep'
+  | 'atk_5m_smear'
+  | 'atk_5m'
+  | 'atk_5m_follow'
+  | 'atk_5h_coil'
+  | 'atk_5h_prep'
+  | 'atk_5h_smear'
+  | 'atk_5h'
+  | 'atk_5h_follow'
+  | 'atk_5h_settle'
+  | 'atk_2l_prep'
+  | 'atk_2l'
+  | 'atk_2l_follow'
+  | 'atk_2m_prep'
+  | 'atk_2m_smear'
+  | 'atk_2m'
+  | 'atk_2m_follow'
+  | 'atk_2h_prep'
+  | 'atk_2h_smear'
+  | 'atk_2h'
+  | 'atk_2h_follow'
+  | 'atk_jl_prep'
+  | 'atk_jl'
+  | 'atk_jm_prep'
+  | 'atk_jm'
+  | 'atk_jh_prep'
+  | 'atk_jh_smear'
+  | 'atk_jh'
+  | 'atk_sp1_prep'
+  | 'atk_sp1'
+  | 'atk_sp1_follow'
+  | 'atk_sp2_prep'
+  | 'atk_sp2'
+  | 'atk_sp2_0'
+  | 'atk_sp2_1'
+  | 'atk_sp3_prep'
+  | 'atk_sp3'
+  | 'atk_sp3_follow'
+  | 'atk_super_0'
   | 'atk_windup'
   | 'atk_light'
   | 'atk_mid'
@@ -86,6 +140,7 @@ export type SpritePoseKey =
   | 'hurt_air_down'
   | 'knockdown_slam'
   | 'knockdown_ground'
+  | 'wakeup_push'
   | 'wakeup_rise';
 
 export type MoveId =
@@ -154,6 +209,7 @@ export interface SpecialTierOverride {
 }
 
 export type FighterStateName =
+  | 'intro'
   | 'idle'
   | 'walk'
   | 'dash_fwd'
@@ -181,6 +237,25 @@ export interface Box {
   y: number;
   w: number;
   h: number;
+}
+
+export interface MoveAnimKeyframe {
+  phase: 'startup' | 'active' | 'recovery';
+  at: number; // Normalized [0..1) progress within phase
+  pose: SpritePoseKey;
+  lungeX?: number;
+  squashX?: number;
+  squashY?: number;
+  rotation?: number;
+  spawnSmear?: boolean;
+}
+
+export interface StateAnimKeyframe {
+  fromFrame: number;
+  pose: SpritePoseKey;
+  squashX?: number;
+  squashY?: number;
+  spawnSmear?: boolean;
 }
 
 export interface MoveVfxSpec {
@@ -278,6 +353,7 @@ export interface MoveDefinition {
   startupPose: SpritePoseKey;
   activePose: SpritePoseKey;
   recoveryPose: SpritePoseKey;
+  animTimeline?: MoveAnimKeyframe[];
   sfxSwing: string;
   sfxHit: string;
   vfx?: MoveVfxSpec;
@@ -307,6 +383,16 @@ export interface CharacterProfile {
   p2AccentColor: string;
   blockPose: SpritePoseKey;
   victoryPose: SpritePoseKey;
+  idleFrameCount?: number;
+  crouchEnterPose?: SpritePoseKey;
+  jumpApexPose?: SpritePoseKey;
+  blockHighHitPose?: SpritePoseKey;
+  blockLowPose?: SpritePoseKey;
+  blockLowHitPose?: SpritePoseKey;
+  wakeupPushPose?: SpritePoseKey;
+  introTimeline?: StateAnimKeyframe[];
+  introDuration?: number;
+  victoryTimeline?: StateAnimKeyframe[];
   hitParticle: HitParticleKind;
   superSpectacle: SuperSpectacleKind;
   cutinDefaultFacing: 1 | -1;

@@ -23,12 +23,14 @@ import type {
   CharacterId,
   CharacterProfile,
   FighterStateName,
+  MoveAnimKeyframe,
   MoveDefinition,
   MoveId,
   PaletteSlot,
   PlayerInputState,
   SpecialTier,
   SpritePoseKey,
+  StateAnimKeyframe,
 } from './types';
 
 export interface LocomotionEvents {
@@ -76,14 +78,18 @@ export class Fighter {
   invulnFrames = 0;
   hitFlashFrames = 0;
 
-  // Detailed damage reaction & knockdown bounce state
+  // Detailed damage & guard reaction / bounce state
   hurtKind: 'light' | 'heavy' = 'light';
   hitstunElapsed = 0;
   hitstunTotal = 1;
+  blockstunElapsed = 0;
+  blockstunTotal = 1;
   knockdownSlamFrames = 0;
   hitShakeFrames = 0;
   hitShakeX = 0;
   knockdownBounced = false;
+  private lastTimelineIdx = -1;
+  private lastStateAnimIdx = -1;
 
   // Grounded locomotion & 3-phase air-dash tracking
   walkDist = 0;
@@ -152,10 +158,14 @@ export class Fighter {
     this.hurtKind = 'light';
     this.hitstunElapsed = 0;
     this.hitstunTotal = 1;
+    this.blockstunElapsed = 0;
+    this.blockstunTotal = 1;
     this.knockdownSlamFrames = 0;
     this.hitShakeFrames = 0;
     this.hitShakeX = 0;
     this.knockdownBounced = false;
+    this.lastTimelineIdx = -1;
+    this.lastStateAnimIdx = -1;
     this.walkDist = 0;
     this.lastWalkStepHalf = 0;
     this.jumpDir = 0;
@@ -308,6 +318,7 @@ export class Fighter {
     this.spawnedWaveIndices.clear();
     this.triggeredMultiHits.clear();
     this.attackLungeX = 0;
+    this.lastTimelineIdx = -1;
 
     if (move.invulnStartup) {
       this.invulnFrames = move.startup + 4;
@@ -391,12 +402,91 @@ export class Fighter {
     return null;
   }
 
+  private resolveMoveKeyframe(): { idx: number; kf: MoveAnimKeyframe } | null {
+    const timeline = this.currentMove?.animTimeline;
+    if (this.state !== 'attack' || !this.currentMove || !timeline || timeline.length === 0) {
+      return null;
+    }
+    const m = this.currentMove;
+    let phase: 'startup' | 'active' | 'recovery';
+    let progress: number;
+    if (this.moveFrame < m.startup) {
+      phase = 'startup';
+      progress = this.moveFrame / Math.max(1, m.startup);
+    } else if (this.moveFrame < m.startup + m.active) {
+      phase = 'active';
+      progress = (this.moveFrame - m.startup) / Math.max(1, m.active);
+    } else {
+      phase = 'recovery';
+      progress = (this.moveFrame - m.startup - m.active) / Math.max(1, m.recovery);
+    }
+
+    let matchIdx = -1;
+    for (let i = 0; i < timeline.length; i++) {
+      const kf = timeline[i];
+      if (kf.phase === phase && kf.at <= progress + 1e-6) {
+        matchIdx = i;
+      }
+    }
+    if (matchIdx === -1) {
+      matchIdx = timeline.findIndex((kf) => kf.phase === phase);
+    }
+    if (matchIdx === -1) return null;
+    return { idx: matchIdx, kf: timeline[matchIdx] };
+  }
+
+  private resolveStateKeyframe(timeline?: StateAnimKeyframe[]): { idx: number; kf: StateAnimKeyframe } | null {
+    if (!timeline || timeline.length === 0) return null;
+    let matchIdx = 0;
+    for (let i = 0; i < timeline.length; i++) {
+      if (timeline[i].fromFrame <= this.stateFrame) {
+        matchIdx = i;
+      }
+    }
+    return { idx: matchIdx, kf: timeline[matchIdx] };
+  }
+
+  private spawnSmearBurst(): void {
+    const pose = this.getActivePose();
+    this.afterimages.push(
+      {
+        x: this.x - this.facing * 12,
+        y: this.y,
+        facing: this.facing,
+        pose,
+        scaleX: this.squashX * 1.04,
+        scaleY: this.squashY * 0.98,
+        rotation: this.visualRotation,
+        alpha: 0.62,
+        tint: this.accentColor,
+      },
+      {
+        x: this.x - this.facing * 26,
+        y: this.y,
+        facing: this.facing,
+        pose,
+        scaleX: this.squashX * 1.07,
+        scaleY: this.squashY * 0.96,
+        rotation: this.visualRotation,
+        alpha: 0.36,
+        tint: this.accentColor,
+      }
+    );
+  }
+
   getActivePose(): SpritePoseKey {
     if (this.state === 'attack' && this.currentMove) {
+      const kf = this.resolveMoveKeyframe();
+      if (kf) return kf.kf.pose;
       const m = this.currentMove;
       if (this.moveFrame < m.startup) return m.startupPose;
       if (this.moveFrame < m.startup + m.active) return m.activePose;
       return m.recoveryPose;
+    }
+
+    if (this.state === 'intro') {
+      const kf = this.resolveStateKeyframe(this.profile.introTimeline);
+      return kf ? kf.kf.pose : 'stance';
     }
 
     if (this.state === 'dash_fwd') {
@@ -440,19 +530,31 @@ export class Fighter {
       return 'knockdown_ground';
     }
     if (this.state === 'wakeup') {
-      if (this.stateFrame < 6) return 'knockdown_ground';
-      if (this.stateFrame < 14) return 'wakeup_rise';
-      return 'land_heavy';
+      if (this.stateFrame < 5) return 'knockdown_ground';
+      if (this.stateFrame < 10) return this.profile.wakeupPushPose ?? 'wakeup_rise';
+      if (this.stateFrame < 15) return 'wakeup_rise';
+      return this.profile.crouchEnterPose ?? 'land_heavy';
     }
 
     if (!this.isGrounded || this.state === 'jump') {
-      if (this.vy < -220) return 'jump_rise';
+      if (this.vy < -240) return 'jump_rise';
       if (this.vy > 260) return 'jump_fall';
-      return 'aerial';
+      return this.profile.jumpApexPose ?? 'aerial';
     }
 
-    if (this.state === 'crouch' || this.state === 'block_low') {
-      const idx = Math.floor(this.animTick / 18) % 2;
+    if (this.state === 'block_low') {
+      const bt = this.blockstunElapsed / Math.max(1, this.blockstunTotal);
+      if (this.profile.blockLowHitPose && bt < 0.38) {
+        return this.profile.blockLowHitPose;
+      }
+      return this.profile.blockLowPose ?? 'crouch_0';
+    }
+
+    if (this.state === 'crouch') {
+      if (this.profile.crouchEnterPose && this.stateFrame < 3) {
+        return this.profile.crouchEnterPose;
+      }
+      const idx = Math.floor(this.animTick / 16) % 2;
       return `crouch_${idx}` as SpritePoseKey;
     }
 
@@ -463,13 +565,20 @@ export class Fighter {
     }
 
     if (this.state === 'block_high') {
+      const bt = this.blockstunElapsed / Math.max(1, this.blockstunTotal);
+      if (this.profile.blockHighHitPose && bt < 0.38) {
+        return this.profile.blockHighHitPose;
+      }
       return this.profile.blockPose;
     }
     if (this.state === 'victory') {
-      return this.profile.victoryPose;
+      const kf = this.resolveStateKeyframe(this.profile.victoryTimeline);
+      return kf ? kf.kf.pose : this.profile.victoryPose;
     }
 
-    const idleIdx = Math.floor(this.animTick / 10) % 4;
+    const idleCount = this.profile.idleFrameCount ?? 4;
+    const ticksPerFrame = idleCount >= 6 ? 7 : 10;
+    const idleIdx = Math.floor(this.animTick / ticksPerFrame) % idleCount;
     return `idle_${idleIdx}` as SpritePoseKey;
   }
 
@@ -577,7 +686,10 @@ export class Fighter {
     }
 
     if (input.down) {
-      this.state = 'crouch';
+      if (this.state !== 'crouch') {
+        this.state = 'crouch';
+        this.stateFrame = 0;
+      }
       return events;
     }
 
@@ -635,6 +747,9 @@ export class Fighter {
 
     if (this.invulnFrames > 0) this.invulnFrames--;
     if (this.knockdownSlamFrames > 0) this.knockdownSlamFrames--;
+    if (this.state !== 'intro' && this.state !== 'victory') {
+      this.lastStateAnimIdx = -1;
+    }
     this.stateFrame++;
     this.animTick++;
 
@@ -650,10 +765,11 @@ export class Fighter {
       this.visualRotation += (targetRot - this.visualRotation) * 0.25;
     }
 
-    // Grounded friction when idle, crouching, waking up, knocked out, or posing in victory
+    // Grounded friction when idle, crouching, waking up, knocked out, or posing in intro/victory
     if (
       this.isGrounded &&
-      (this.state === 'idle' ||
+      (this.state === 'intro' ||
+        this.state === 'idle' ||
         this.state === 'crouch' ||
         this.state === 'victory' ||
         this.state === 'wakeup' ||
@@ -740,11 +856,29 @@ export class Fighter {
         this.state = 'idle';
         this.vx = 0;
       }
+    } else if (this.state === 'intro') {
+      this.vx *= 0.72;
+      if (Math.abs(this.vx) < 8) this.vx = 0;
+      const kfRes = this.resolveStateKeyframe(this.profile.introTimeline);
+      if (kfRes && kfRes.idx !== this.lastStateAnimIdx) {
+        this.lastStateAnimIdx = kfRes.idx;
+        if (kfRes.kf.squashX !== undefined) this.squashX = kfRes.kf.squashX;
+        if (kfRes.kf.squashY !== undefined) this.squashY = kfRes.kf.squashY;
+        if (kfRes.kf.spawnSmear) this.spawnSmearBurst();
+      }
+      if (this.stateFrame >= (this.profile.introDuration ?? 54)) {
+        this.state = 'idle';
+        this.stateFrame = 0;
+        this.lastStateAnimIdx = -1;
+      }
     } else if (this.state === 'block_high' || this.state === 'block_low') {
       this.vx *= 0.80;
+      this.blockstunElapsed++;
       this.hitstunFrames--;
       if (this.hitstunFrames <= 0) {
+        this.blockstunElapsed = 0;
         this.state = this.state === 'block_low' ? 'crouch' : 'idle';
+        this.stateFrame = 3; // Already crouched if exiting block_low
       }
     } else if (this.state === 'hitstun') {
       if (this.isGrounded) {
@@ -782,6 +916,13 @@ export class Fighter {
       } else {
         this.vx *= 0.94;
       }
+      const kfRes = this.resolveStateKeyframe(this.profile.victoryTimeline);
+      if (kfRes && kfRes.idx !== this.lastStateAnimIdx) {
+        this.lastStateAnimIdx = kfRes.idx;
+        if (kfRes.kf.squashX !== undefined) this.squashX = kfRes.kf.squashX;
+        if (kfRes.kf.squashY !== undefined) this.squashY = kfRes.kf.squashY;
+        if (kfRes.kf.spawnSmear) this.spawnSmearBurst();
+      }
     } else if (this.state === 'wakeup') {
       if (this.stateFrame >= 19) {
         this.state = 'idle';
@@ -789,13 +930,27 @@ export class Fighter {
     } else if (this.state === 'attack' && this.currentMove) {
       const m = this.currentMove;
       this.moveFrame++;
-      if (this.moveFrame < m.startup) {
-        // Subtle backward coil during windup
-        this.attackLungeX = -6;
-      } else if (this.moveFrame < m.startup + m.active) {
-        this.attackLungeX = m.strength === 'heavy' || m.isSuper ? 18 : 10;
+      const kfRes = this.resolveMoveKeyframe();
+      if (kfRes) {
+        if (kfRes.idx !== this.lastTimelineIdx) {
+          this.lastTimelineIdx = kfRes.idx;
+          if (kfRes.kf.lungeX !== undefined) this.attackLungeX = kfRes.kf.lungeX;
+          if (kfRes.kf.squashX !== undefined) this.squashX = kfRes.kf.squashX;
+          if (kfRes.kf.squashY !== undefined) this.squashY = kfRes.kf.squashY;
+          if (kfRes.kf.rotation !== undefined) this.visualRotation = kfRes.kf.rotation;
+          if (kfRes.kf.spawnSmear) this.spawnSmearBurst();
+        } else if (this.moveFrame >= m.startup + m.active) {
+          this.attackLungeX *= 0.78;
+        }
       } else {
-        this.attackLungeX *= 0.78;
+        if (this.moveFrame < m.startup) {
+          // Subtle backward coil during windup
+          this.attackLungeX = -6;
+        } else if (this.moveFrame < m.startup + m.active) {
+          this.attackLungeX = m.strength === 'heavy' || m.isSuper ? 18 : 10;
+        } else {
+          this.attackLungeX *= 0.78;
+        }
       }
       if (this.moveFrame === m.startup) {
         if (m.activeVelocityX !== undefined) this.vx = this.facing * m.activeVelocityX;
@@ -809,6 +964,7 @@ export class Fighter {
         this.currentMove = null;
         this.moveCanCancel = false;
         this.attackLungeX = 0;
+        this.lastTimelineIdx = -1;
         this.state = this.isGrounded ? 'idle' : 'jump';
         if (this.isGrounded) this.vx = 0;
       }

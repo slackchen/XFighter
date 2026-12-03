@@ -1,9 +1,28 @@
 import argparse
 import json
 import os
+import time
 from collections import deque
 import numpy as np
 from PIL import Image
+
+
+def atomic_save_png(im: Image.Image, dst: str) -> None:
+    tmp = f"{dst}.tmp_{os.getpid()}.png"
+    im.save(tmp)
+    for attempt in range(8):
+        try:
+            os.replace(tmp, dst)
+            return
+        except (PermissionError, OSError):
+            if attempt == 7:
+                im.save(dst)
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                return
+            time.sleep(0.08 * (attempt + 1))
 
 RAW_DIR = "raw_assets"
 IMG_OUT = os.path.join("public", "assets", "images")
@@ -355,6 +374,84 @@ def split_2x2_by_components(sheet_rgba: Image.Image, left_bias_x: float = 0.52) 
     return out_cells
 
 
+def split_2x2_smart_islands(sheet_rgba: Image.Image) -> list[Image.Image]:
+    """
+    Split a 2x2 sheet in full 2D by finding the 4 largest character body islands [TL, TR, BL, BR]
+    and attaching smaller accessory islands (wing crystals, scabbard tips) to their nearest body.
+    Cleanly handles weapons/boots crossing BOTH horizontal and vertical midlines without clipping!
+    """
+    arr = np.array(sheet_rgba)
+    h, w, _ = arr.shape
+    mask = arr[..., 3] > 28
+    visited = np.zeros_like(mask)
+    labeled = np.zeros((h, w), dtype=np.int32)
+    comps: list[tuple[int, float, float, tuple[int, int, int, int], int]] = []
+    ys_all, xs_all = np.where(mask)
+    cid = 0
+    for sy, sx in zip(ys_all.tolist(), xs_all.tolist()):
+        if visited[sy, sx]:
+            continue
+        cid += 1
+        q = deque([(sy, sx)])
+        visited[sy, sx] = True
+        labeled[sy, sx] = cid
+        sx_sum = sy_sum = area = 0
+        minx = maxx = sx
+        miny = maxy = sy
+        while q:
+            cy, cx = q.popleft()
+            area += 1
+            sx_sum += cx
+            sy_sum += cy
+            if cx < minx: minx = cx
+            if cx > maxx: maxx = cx
+            if cy < miny: miny = cy
+            if cy > maxy: maxy = cy
+            for ny, nx in ((cy-1,cx),(cy+1,cx),(cy,cx-1),(cy,cx+1),(cy-1,cx-1),(cy-1,cx+1),(cy+1,cx-1),(cy+1,cx+1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not visited[ny, nx]:
+                    visited[ny, nx] = True
+                    labeled[ny, nx] = cid
+                    q.append((ny, nx))
+        if area >= 25:
+            comps.append((area, sx_sum / area, sy_sum / area, (minx, miny, maxx, maxy), cid))
+
+    if len(comps) < 4:
+        return split_2x2_by_components(sheet_rgba, 0.50)
+
+    mains = sorted(comps, key=lambda c: -c[0])[:4]
+    top_two = sorted(mains, key=lambda c: c[2])[:2]
+    bot_two = [c for c in mains if c not in top_two]
+    tl, tr = sorted(top_two, key=lambda c: c[1])
+    bl, br = sorted(bot_two, key=lambda c: c[1])
+    ordered_mains = [tl, tr, bl, br]
+
+    min_keep_area = 15
+    slot_cids = [[m[4]] for m in ordered_mains]
+    for area, cx, cy, _bbox, comp_id in comps:
+        if any(comp_id == m[4] for m in ordered_mains):
+            continue
+        if area < min_keep_area:
+            continue
+        best_i = 0
+        best_d = 1e18
+        for i, (_, mcx, mcy, (mx0, my0, mx1, my1), _) in enumerate(ordered_mains):
+            dx = max(mx0 - cx, 0.0, cx - mx1)
+            dy = max(my0 - cy, 0.0, cy - my1)
+            d = (dx * dx + dy * dy) + 0.05 * ((cx - mcx) ** 2 + (cy - mcy) ** 2)
+            if d < best_d:
+                best_d = d
+                best_i = i
+        slot_cids[best_i].append(comp_id)
+
+    out_cells: list[Image.Image] = []
+    for cids in slot_cids:
+        sub_mask = np.isin(labeled, cids)
+        sub_arr = arr.copy()
+        sub_arr[..., 3] = np.where(sub_mask, sub_arr[..., 3], 0)
+        out_cells.append(crop_to_content(Image.fromarray(sub_arr, mode="RGBA"), pad=4))
+    return out_cells
+
+
 def apply_p2_palette(im: Image.Image, char_id: str) -> Image.Image:
     """Shift primary costume/accent colors in HSV while protecting natural anime skin tones."""
     arr = np.array(im.convert("RGBA"))
@@ -484,30 +581,138 @@ def process_character(char_id: str) -> None:
     cutin = cutin_raw.crop((0, y_top, cw, y_bot)).resize((1280, 420), Image.Resampling.LANCZOS)
     cutin.save(os.path.join(IMG_OUT, f"{char_id}_cutin.png"))
 
-    # 3. Extract 4 cells from sheet_a
+    # 3. Extract 4 cells from sheet_a (and optional multi-sheet expansion for rin/lia)
     raw_sheet = Image.open(os.path.join(RAW_DIR, f"{char_id}_sheet_a.png"))
     rgba_sheet = remove_chroma_green(raw_sheet)
     cells = split_2x2_by_components(rgba_sheet, 0.54) if char_id == "serena" else split_2x2_sheet(rgba_sheet)
 
+    def load_optional_sheet(suffix: str, smart_islands: bool = True) -> list[Image.Image] | None:
+        path = os.path.join(RAW_DIR, f"{char_id}_{suffix}.png")
+        if not os.path.exists(path):
+            return None
+        s_raw = Image.open(path)
+        s_rgba = remove_chroma_green(s_raw)
+        return split_2x2_smart_islands(s_rgba) if smart_islands else split_2x2_by_components(s_rgba, 0.50)
+
+    rin_target_heights: dict[str, float] = {}
+    lia_target_heights: dict[str, float] = {}
+
     if char_id == "rin":
-        pose_dict = {
+        pose_dict: dict[str, Image.Image] = {
             "stance": cells[0],
             "guard": cells[1],
             "dash": cells[2],
             "aerial": cells[3],
-            "thrust": portrait_clean,
         }
-        portrait_target_h = 528.0
+        rin_target_heights = {
+            "stance": 520.0,
+            "guard": 526.0,
+            "dash": 472.0,
+            "aerial": 526.0,
+        }
+        if b1 := load_optional_sheet("sheet_b1", smart_islands=False):
+            pose_dict["atk_5l"] = b1[0]
+            pose_dict["atk_5m"] = b1[1]
+            pose_dict["atk_jm"] = b1[2]
+            rin_target_heights.update({"atk_5l": 520.0, "atk_5m": 516.0, "atk_jm": 516.0})
+        if b2 := load_optional_sheet("sheet_b2", smart_islands=False):
+            pose_dict["atk_5h_prep"] = b2[0]
+            pose_dict["atk_5h"] = b2[1]
+            pose_dict["atk_2h"] = b2[2]
+            pose_dict["atk_sp1"] = b2[3]
+            rin_target_heights.update({
+                "atk_5h_prep": 548.0,
+                "atk_5h": 438.0,
+                "atk_2h": 542.0,
+                "atk_sp1": 452.0,
+            })
+        if c1 := load_optional_sheet("sheet_c1", smart_islands=False):
+            pose_dict["crouch_real"] = c1[0]
+            rin_target_heights["crouch_real"] = 472.0
+        if c2 := load_optional_sheet("sheet_c2", smart_islands=False):
+            pose_dict["atk_2l"] = c2[0]
+            pose_dict["atk_2l_prep"] = c2[1]
+            pose_dict["atk_2m"] = c2[2]
+            pose_dict["atk_sp3_prep"] = c2[3]
+            rin_target_heights.update({
+                "atk_2l": 366.0,
+                "atk_2l_prep": 384.0,
+                "atk_2m": 412.0,
+                "atk_sp3_prep": 368.0,
+            })
+        if c3 := load_optional_sheet("sheet_c3", smart_islands=False):
+            pose_dict["atk_2m_smear_base"] = c3[2]
+            rin_target_heights["atk_2m_smear_base"] = 412.0
+        if d1 := load_optional_sheet("sheet_d1", smart_islands=False):
+            pose_dict["atk_jh"] = d1[1]
+            pose_dict["atk_sp2"] = d1[2]
+            pose_dict["atk_sp3"] = d1[3]
+            rin_target_heights.update({
+                "atk_jh": 474.0,
+                "atk_sp2": 580.0,
+                "atk_sp3": 398.0,
+            })
+        if d2 := load_optional_sheet("sheet_d2", smart_islands=False):
+            pose_dict["atk_jl"] = d2[0]
+            pose_dict["atk_jh_prep"] = d2[2]
+            rin_target_heights.update({"atk_jl": 468.0, "atk_jh_prep": 414.0})
+        if sf := load_optional_sheet("sheet_f"):
+            pose_dict["block_high"] = sf[0]
+            pose_dict["hurt_real"] = sf[1]
+            pose_dict["knockdown_real"] = sf[2]
+            pose_dict["victory_real"] = sf[3]
+            rin_target_heights.update({
+                "block_high": 595.0,
+                "hurt_real": 476.0,
+                "victory_real": 528.0,
+            })
+        else:
+            pose_dict["block_high"] = cells[1]
+            pose_dict["victory_real"] = cells[1]
+            rin_target_heights.update({"block_high": 526.0, "victory_real": 526.0})
+
+        pose_dict["atk_super_0"] = pose_dict.get("atk_sp1", cells[1])
+        rin_target_heights["atk_super_0"] = 452.0
+        pose_dict["thrust"] = pose_dict.get("atk_5m", cells[1])
+        rin_target_heights["thrust"] = 516.0
+        portrait_target_h = 516.0
     elif char_id == "lia":
         pose_dict = {
             "stance": cells[0],
             "lunge": cells[1],
             "dash": cells[2],
             "aerial": cells[3],
-            "heroic": portrait_clean,
         }
-        # Lia's spear tip rises above her head, so total bbox height is taller than standing body
-        portrait_target_h = 595.0
+        lia_target_heights = {
+            "stance": 540.0,
+            "lunge": 522.0,
+            "dash": 466.0,
+            "aerial": 544.0,
+        }
+        # Ingest all 5 new hand-drawn sprite sheets (lia_sheet_b..f) — zero portrait mixing!
+        if lb := load_optional_sheet("sheet_b"):
+            pose_dict["atk_5l"], pose_dict["atk_5m"], pose_dict["atk_5h_prep"], pose_dict["atk_5h"] = lb
+            lia_target_heights.update({"atk_5l": 506.0, "atk_5m": 484.0, "atk_5h_prep": 565.0, "atk_5h": 498.0})
+        if lc := load_optional_sheet("sheet_c"):
+            pose_dict["crouch_real"], pose_dict["atk_2l"], pose_dict["atk_2m"], pose_dict["atk_2h"] = lc
+            lia_target_heights.update({"crouch_real": 442.0, "atk_2l": 412.0, "atk_2m": 395.0, "atk_2h": 678.0})
+        if ld := load_optional_sheet("sheet_d"):
+            pose_dict["atk_jl"], pose_dict["atk_jm"], pose_dict["atk_jh"], pose_dict["atk_sp3"] = ld
+            lia_target_heights.update({"atk_jl": 505.0, "atk_jm": 515.0, "atk_jh": 536.0, "atk_sp3": 524.0})
+        if le := load_optional_sheet("sheet_e"):
+            pose_dict["atk_sp1"], pose_dict["atk_sp2_prep"], pose_dict["atk_sp2"], pose_dict["atk_super_0"] = le
+            lia_target_heights.update({"atk_sp1": 538.0, "atk_sp2_prep": 472.0, "atk_sp2": 446.0, "atk_super_0": 628.0})
+        if lf := load_optional_sheet("sheet_f"):
+            pose_dict["block_high"], pose_dict["hurt_real"], pose_dict["knockdown_real"], pose_dict["victory_real"] = lf
+            pose_dict["heroic"] = lf[3]
+            lia_target_heights.update({"block_high": 496.0, "hurt_real": 536.0, "victory_real": 588.0, "heroic": 588.0})
+        else:
+            pose_dict["heroic"] = portrait_clean
+            pose_dict["block_high"] = cells[0]
+            pose_dict["victory_real"] = portrait_clean
+            pose_dict["atk_super_0"] = portrait_clean
+            lia_target_heights.update({"heroic": 548.0, "block_high": 540.0, "victory_real": 548.0, "atk_super_0": 548.0})
+        portrait_target_h = 565.0
     else:
         # Enka / Kirisame / Shione / Serena 2x2 sheets contain: [TL: stance, TR: guard, BL: lunge, BR: heroic]
         # NEVER mix portrait_clean into gameplay sprites — keep all 6 poses from sheet_a at ONE uniform scale!
@@ -543,6 +748,12 @@ def process_character(char_id: str) -> None:
     for pose_name, cell in pose_dict.items():
         if char_id not in ("rin", "lia"):
             pose_scale = uniform_scale
+        elif pose_name == "knockdown_real":
+            pose_scale = 550.0 / float(max(120, cell.width))
+        elif char_id == "rin" and pose_name in rin_target_heights:
+            pose_scale = rin_target_heights[pose_name] / float(max(80, cell.height))
+        elif char_id == "lia" and pose_name in lia_target_heights:
+            pose_scale = lia_target_heights[pose_name] / float(max(80, cell.height))
         elif pose_name in ("thrust", "heroic"):
             pose_scale = portrait_target_h / float(max(100, cell.height))
         else:
@@ -560,10 +771,18 @@ def process_character(char_id: str) -> None:
 
         f1 = f"{pose_name}.png"
         f2 = f"{pose_name}_p2.png"
-        resized.save(os.path.join(sprite_dir, f1))
-        resized_p2.save(os.path.join(sprite_dir, f2))
+        atomic_save_png(resized, os.path.join(sprite_dir, f1))
+        atomic_save_png(resized_p2, os.path.join(sprite_dir, f2))
 
-        ax, ay = compute_foot_anchor(resized)
+        if pose_name == "knockdown_real":
+            arr_kd = np.array(resized)
+            ys_kd, xs_kd = np.where(arr_kd[..., 3] > 28)
+            ax = int(np.median(xs_kd)) if len(xs_kd) else nw // 2
+            bw_kd = max(1, int(xs_kd.max()) - int(xs_kd.min())) if len(xs_kd) else nw
+            tmask = (xs_kd >= int(xs_kd.min()) + bw_kd * 0.16) & (xs_kd <= int(xs_kd.min()) + bw_kd * 0.66) if len(xs_kd) else []
+            ay = int(np.percentile(ys_kd[tmask], 76)) if len(xs_kd) and np.any(tmask) else nh - 8
+        else:
+            ax, ay = compute_foot_anchor(resized)
         meta[pose_name] = {
             "file": f1,
             "fileP2": f2,

@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 # Reuse our verified P2 palette shifter from process_sprites.py
 sys.path.insert(0, os.path.dirname(__file__))
-from process_sprites import apply_p2_palette
+from process_sprites import apply_p2_palette, atomic_save_png
 
 IMG_OUT = os.path.join("public", "assets", "images")
 RAW_DIR = "raw_assets"
@@ -191,7 +191,12 @@ def generate_character_locomotion(char_id: str) -> None:
     stance_im = Image.open(os.path.join(sprite_dir, "stance.png"))
     dash_im = Image.open(os.path.join(sprite_dir, "dash.png"))
     aerial_im = Image.open(os.path.join(sprite_dir, "aerial.png"))
-    back_key = "heroic" if char_id == "lia" else "guard"
+    if char_id == "rin" and "block_high" in meta:
+        back_key = "block_high"
+    elif char_id == "lia":
+        back_key = "aerial"
+    else:
+        back_key = "guard"
     back_src_name = f"{back_key}.png"
     back_im = Image.open(os.path.join(sprite_dir, back_src_name))
 
@@ -326,8 +331,8 @@ def generate_character_locomotion(char_id: str) -> None:
         generated[name] = (im, ax, ay)
         f1 = f"{name}.png"
         f2 = f"{name}_p2.png"
-        im.save(os.path.join(sprite_dir, f1))
-        apply_p2_palette(im, char_id).save(os.path.join(sprite_dir, f2))
+        atomic_save_png(im, os.path.join(sprite_dir, f1))
+        atomic_save_png(apply_p2_palette(im, char_id), os.path.join(sprite_dir, f2))
         meta[name] = {
             "file": f1,
             "fileP2": f2,
@@ -340,13 +345,14 @@ def generate_character_locomotion(char_id: str) -> None:
     X, Y = st_rig["X"], st_rig["Y"]
     pivot_y = float(st_rig["cy_hip"])
 
-    # 1. 4-frame Grounded Breathing Idle (feet strictly pinned at dy=0)
-    for i in range(4):
-        phi = 2.0 * math.pi * i / 4.0
-        breath_y = -4.0 * math.sin(phi)
-        sway_x = 3.0 * math.cos(phi)
-        dx = sway_x * st_rig["w_upper"] + 6.0 * math.sin(phi + 0.8) * st_rig["w_hair_trail"]
-        dy = breath_y * st_rig["w_upper"] + 3.0 * math.cos(phi + 0.6) * st_rig["w_hair_trail"]
+    # 1. Breathing Idle Cycle (6 frames for rin/lia, 4 for others; feet strictly pinned at dy=0)
+    idle_count = 6 if char_id in ("rin", "lia") else 4
+    for i in range(idle_count):
+        phi = 2.0 * math.pi * i / float(idle_count)
+        breath_y = -4.2 * math.sin(phi)
+        sway_x = 3.2 * math.cos(phi)
+        dx = sway_x * st_rig["w_upper"] + 7.5 * math.sin(phi + 0.8) * st_rig["w_hair_trail"]
+        dy = breath_y * st_rig["w_upper"] + 3.8 * math.cos(phi + 0.6) * st_rig["w_hair_trail"]
         warped = warp_rgba(st_pad, dx, dy)
         im, ax, ay = crop_and_anchor(warped, st_ax, st_ay, grounded=True)
         save_pose(f"idle_{i}", im, ax, ay)
@@ -426,31 +432,77 @@ def generate_character_locomotion(char_id: str) -> None:
         im, ax, ay = crop_and_anchor(warped, da_ax, da_ay, grounded=True)
         save_pose(f"run_{i}", im, ax, ay)
 
-    # 5. True Knee-Bend Crouch (2 breathing frames — ZERO head squishing & laser-straight weapon!)
-    for idx, drop_px in enumerate([56.0, 61.0]):
-        hip_out_y = pivot_y + drop_px
-        w_up_out = 1.0 - smoothstep(hip_out_y - 24.0, hip_out_y + 18.0, Y)
-        if min_leg_x := cfg["min_leg_x"]:
-            diag_x = st_px + min_leg_x - 0.82 * np.maximum(0.0, Y - hip_out_y)
-            w_leg_guard = smoothstep(diag_x - 5.0, diag_x + 5.0, X)
-            w_body_out = np.maximum(w_up_out, 1.0 - w_leg_guard)
+    # 5. True Knee-Bend Crouch + crouch_enter transition
+    if char_id in ("rin", "lia"):
+        # Smooth midway crouch_enter from standing stance
+        if char_id == "rin" and "crouch_real" in meta:
+            enter_drop = 34.0
+        elif char_id == "lia" and "crouch_real" in meta:
+            enter_drop = 36.0
         else:
-            w_leg_guard = np.ones_like(X)
-            w_body_out = w_up_out
+            enter_drop = 46.0
+        hip_enter_y = pivot_y + enter_drop
+        w_up_e = 1.0 - smoothstep(hip_enter_y - 24.0, hip_enter_y + 18.0, Y)
+        if min_leg_x := cfg["min_leg_x"]:
+            diag_x = st_px + min_leg_x - 0.82 * np.maximum(0.0, Y - hip_enter_y)
+            w_lg_e = smoothstep(diag_x - 5.0, diag_x + 5.0, X)
+            w_b_e = np.maximum(w_up_e, 1.0 - w_lg_e)
+        else:
+            w_lg_e = np.ones_like(X)
+            w_b_e = w_up_e
+        ldx_e, ldy_e = apply_upper_lean(X, Y, st_ax, hip_enter_y, 0.06, w_b_e)
+        dyl_e = enter_drop * (1.0 - smoothstep(hip_enter_y - 6.0, float(st_rig["cy_foot"]) - 14.0, Y))
+        kye = float(st_rig["cy_knee"]) + enter_drop * 0.45
+        wke = np.exp(-((Y - kye) / 48.0) ** 2) * smoothstep(hip_enter_y - 8.0, hip_enter_y + 22.0, Y) * w_lg_e
+        wlke = (1.0 - smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X)) * wke
+        wrke = smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X) * wke
+        dx_e = (-18.0 * wlke + 18.0 * wrke) + ldx_e
+        dy_e = enter_drop * w_b_e + dyl_e * (1.0 - w_b_e) + ldy_e
+        im_ce, ax_ce, ay_ce = crop_and_anchor(warp_rgba(st_pad, dx_e, dy_e), st_ax, st_ay, grounded=True)
+        save_pose("crouch_enter", im_ce, ax_ce, ay_ce)
 
-        lean_dx, lean_dy = apply_upper_lean(X, Y, st_ax, hip_out_y, 0.065, w_body_out)
-        dy_leg_grad = drop_px * (1.0 - smoothstep(hip_out_y - 6.0, float(st_rig["cy_foot"]) - 14.0, Y))
-        knee_y_out = float(st_rig["cy_knee"]) + drop_px * 0.45
-        w_knee_out = np.exp(-((Y - knee_y_out) / 48.0) ** 2) * smoothstep(hip_out_y - 8.0, hip_out_y + 22.0, Y) * w_leg_guard
-        w_l_knee = (1.0 - smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X)) * w_knee_out
-        w_r_knee = smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X) * w_knee_out
+    if char_id in ("rin", "lia") and "crouch_real" in meta:
+        cr_info = meta["crouch_real"]
+        cr_raw = Image.open(os.path.join(sprite_dir, cr_info["file"])).convert("RGBA")
+        cr_pad, cr_px, cr_py = pad_sprite(cr_raw, pad_x=64, pad_top=36, pad_bot=24)
+        cr_ax = cr_info["anchorX"] + cr_px
+        cr_ay = cr_info["anchorY"] + cr_py
+        cr_rig = build_rig_masks(
+            cr_pad.shape[:2], cr_px, cr_py,
+            cr_raw.height * 0.48, cr_raw.height * 0.72, float(cr_raw.height - 6), float(cr_info["anchorX"]), 0.0
+        )
+        for idx, (breath_dy, hair_dx) in enumerate([(0.0, 0.0), (3.8, -5.0)]):
+            dx_c = hair_dx * cr_rig["w_hair_trail"]
+            dy_c = breath_dy * cr_rig["w_upper"] + 2.5 * idx * cr_rig["w_hair_trail"]
+            warped = warp_rgba(cr_pad, dx_c, dy_c)
+            im, ax, ay = crop_and_anchor(warped, cr_ax, cr_ay, grounded=True)
+            save_pose(f"crouch_{idx}", im, ax, ay)
+    else:
+        crouch_drops = [72.0, 77.0] if char_id == "lia" else [56.0, 61.0]
+        for idx, drop_px in enumerate(crouch_drops):
+            hip_out_y = pivot_y + drop_px
+            w_up_out = 1.0 - smoothstep(hip_out_y - 24.0, hip_out_y + 18.0, Y)
+            if min_leg_x := cfg["min_leg_x"]:
+                diag_x = st_px + min_leg_x - 0.82 * np.maximum(0.0, Y - hip_out_y)
+                w_leg_guard = smoothstep(diag_x - 5.0, diag_x + 5.0, X)
+                w_body_out = np.maximum(w_up_out, 1.0 - w_leg_guard)
+            else:
+                w_leg_guard = np.ones_like(X)
+                w_body_out = w_up_out
 
-        knee_bow = 25.0 * (drop_px / 58.0)
-        dx = (-knee_bow * w_l_knee + knee_bow * w_r_knee) + lean_dx
-        dy = drop_px * w_body_out + dy_leg_grad * (1.0 - w_body_out) + lean_dy
-        warped = warp_rgba(st_pad, dx, dy)
-        im, ax, ay = crop_and_anchor(warped, st_ax, st_ay, grounded=True)
-        save_pose(f"crouch_{idx}", im, ax, ay)
+            lean_dx, lean_dy = apply_upper_lean(X, Y, st_ax, hip_out_y, 0.08 if char_id == "lia" else 0.065, w_body_out)
+            dy_leg_grad = drop_px * (1.0 - smoothstep(hip_out_y - 6.0, float(st_rig["cy_foot"]) - 14.0, Y))
+            knee_y_out = float(st_rig["cy_knee"]) + drop_px * 0.45
+            w_knee_out = np.exp(-((Y - knee_y_out) / 48.0) ** 2) * smoothstep(hip_out_y - 8.0, hip_out_y + 22.0, Y) * w_leg_guard
+            w_l_knee = (1.0 - smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X)) * w_knee_out
+            w_r_knee = smoothstep(st_px + cfg["x_split"] - 20.0, st_px + cfg["x_split"] + 20.0, X) * w_knee_out
+
+            knee_bow = 30.0 * (drop_px / 72.0) if char_id == "lia" else 25.0 * (drop_px / 58.0)
+            dx = (-knee_bow * w_l_knee + knee_bow * w_r_knee) + lean_dx
+            dy = drop_px * w_body_out + dy_leg_grad * (1.0 - w_body_out) + lean_dy
+            warped = warp_rgba(st_pad, dx, dy)
+            im, ax, ay = crop_and_anchor(warped, st_ax, st_ay, grounded=True)
+            save_pose(f"crouch_{idx}", im, ax, ay)
 
     # 6. Pre-Jump Anticipation Coil (jumpsquat) & Heavy Landing Shock Absorption (land_heavy)
     for pose_name, drop_px, lean_rad, bow in [
@@ -503,6 +555,7 @@ def generate_character_locomotion(char_id: str) -> None:
     else:
         for pose_name, tilt_rad, hair_dy in [
             ("jump_rise", -0.10, 14.0),
+            ("jump_apex", -0.01, 2.0),
             ("jump_fall", 0.14, -18.0),
         ]:
             rot_dx, rot_dy = apply_upper_lean(AX, AY, ae_ax, float(ae_rig["cy_hip"]), tilt_rad, np.ones_like(AX))

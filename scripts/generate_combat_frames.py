@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(__file__))
-from process_sprites import apply_p2_palette
+from process_sprites import apply_p2_palette, atomic_save_png
 from generate_locomotion_frames import (
     apply_upper_lean,
     crop_and_anchor,
@@ -319,6 +319,34 @@ def generate_character_combat(char_id: str) -> None:
             int(info["anchorY"]),
         )
 
+    def load_opt(name: str, fallback: str) -> tuple[Image.Image, int, int]:
+        key = name if name in meta else fallback
+        return load(key)
+
+    def variant(
+        src: tuple[Image.Image, int, int],
+        angle_deg: float = 0.0,
+        squash_x: float = 1.0,
+        squash_y: float = 1.0,
+        shift_x: float = 0.0,
+        grounded: bool = True,
+    ) -> tuple[Image.Image, int, int]:
+        im, ax, ay = src
+        if grounded:
+            return build_grounded_recoil(
+                im, ax, ay,
+                angle_deg=angle_deg,
+                squash_x=squash_x,
+                squash_y=squash_y,
+                rear_pivot_dx=-28.0,
+                shift_x=shift_x,
+            )
+        # Airborne rigid clean scale + tiny angle adjustment
+        nw = max(16, int(round(im.width * squash_x)))
+        nh = max(16, int(round(im.height * squash_y)))
+        scaled = im.resize((nw, nh), resample=Image.Resampling.BICUBIC)
+        return rotate_air_pose(scaled, int(round(ax * squash_x)), int(round(ay * squash_y)), -nh * 0.44, -math.radians(angle_deg), hair_dy=-angle_deg * 0.6)
+
     stance_im, st_ax, st_ay = load("stance")
     dash_im, da_ax, da_ay = load("dash")
     aerial_im, ae_ax, ae_ay = load("aerial")
@@ -327,111 +355,290 @@ def generate_character_combat(char_id: str) -> None:
     poses: dict[str, tuple[Image.Image, int, int]] = {}
 
     if char_id == "rin":
-        thrust_im, th_ax, th_ay = load("thrust")
         guard_im, gu_ax, gu_ay = load("guard")
+        crouch_real = load_opt("crouch_real", "crouch_0")
 
-        # 10 Dedicated Attack & Special Poses
-        poses["atk_windup"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 292, 402, 514, 204,
-            drop_px=18.0, lean_rad=-0.17, knee_bow=14.0, back_foot_dx=-10.0
-        )
-        poses["atk_light"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 292, 402, 514, 204,
-            drop_px=12.0, lean_rad=0.14, knee_bow=12.0, front_foot_dx=22.0
-        )
-        poses["atk_mid"] = drop_and_lean_grounded(
-            thrust_im, th_ax, th_ay, 290, 400, 520, 162,
-            drop_px=16.0, lean_rad=0.11, knee_bow=14.0, front_foot_dx=24.0
-        )
-        poses["atk_heavy_prep"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 292, 402, 514, 204,
-            drop_px=34.0, lean_rad=-0.20, knee_bow=24.0, back_foot_dx=-16.0
-        )
-        poses["atk_heavy_cleave"] = drop_and_lean_grounded(
-            thrust_im, th_ax, th_ay, 290, 400, 520, 162,
-            drop_px=44.0, lean_rad=0.22, knee_bow=28.0, front_foot_dx=36.0, back_foot_dx=-18.0
-        )
-        poses["atk_crouch_low"] = drop_and_lean_grounded(
-            crouch_im, cr_ax, cr_ay, 260, 360, 455, 207,
-            drop_px=18.0, lean_rad=0.16, knee_bow=20.0, front_foot_dx=32.0
-        )
-        poses["atk_crouch_up"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 292, 402, 514, 204,
-            drop_px=14.0, lean_rad=-0.16, knee_bow=18.0, front_foot_dx=22.0
-        )
-        poses["atk_air_slash"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -220, 0.22, hair_dy=-14.0)
-        poses["atk_special_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -240, -0.24, hair_dy=18.0)
-        poses["atk_special_fwd"] = rotate_air_pose(dash_im, da_ax, da_ay, -200, 0.14, hair_dy=-10.0)
+        # Hand-drawn base pairs from sheet_b1..d2 (with safe fallbacks)
+        p_5l = load_opt("atk_5l", "stance")
+        p_5m = load_opt("atk_5m", "thrust")
+        p_5h_prep = load_opt("atk_5h_prep", "guard")
+        p_5h = load_opt("atk_5h", "atk_5m")
+        p_2l_prep = load_opt("atk_2l_prep", "crouch_real")
+        p_2l = load_opt("atk_2l", "crouch_real")
+        p_2m = load_opt("atk_2m", "crouch_real")
+        p_2m_smear_base = load_opt("atk_2m_smear_base", "atk_2m")
+        p_2h = load_opt("atk_2h", "atk_5h_prep")
+        p_jl = load_opt("atk_jl", "aerial")
+        p_jm = load_opt("atk_jm", "atk_jl")
+        p_jh_prep = load_opt("atk_jh_prep", "aerial")
+        p_jh = load_opt("atk_jh", "aerial")
+        p_sp1 = load_opt("atk_sp1", "atk_5m")
+        p_sp2 = load_opt("atk_sp2", "aerial")
+        p_sp3_prep = load_opt("atk_sp3_prep", "crouch_real")
+        p_sp3 = load_opt("atk_sp3", "dash")
+        p_block = load_opt("block_high", "guard")
 
-        # 12 Detailed, Anatomically Coherent Hurt, Flat Knockdown, Slam & Wakeup Poses for Rin
-        poses["hurt_snap"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=18.0)
-        poses["hurt_heavy"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-50.0, shift_x=14.0)
-        poses["hurt_reel_1"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=11.5, squash_x=1.05, squash_y=0.92, rear_pivot_dx=-50.0, shift_x=16.0)
-        poses["hurt_light"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=10.0)
-        poses["hurt_reel_2"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=7.0)
-        poses["hurt_recover"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=3.0)
-        poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.34, hair_dy=28.0)
-        poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.52, hair_dy=22.0)
-        poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.88, hair_dy=-18.0)
-        poses["knockdown_slam"] = build_knockdown_slam(guard_im, gu_ax, gu_ay, 298, converge_legs=True, x_split=188.0, y_foot=534.0, rot_deg=93.5)
-        poses["knockdown_ground"] = build_knockdown_ground(guard_im, gu_ax, gu_ay, 298, converge_legs=True, x_split=188.0, y_foot=534.0, rot_deg=91.5)
-        poses["wakeup_rise"] = drop_and_lean_grounded(
-            crouch_im, cr_ax, cr_ay, 260, 360, 455, 207,
-            drop_px=24.0, lean_rad=0.18, knee_bow=20.0
-        )
+        # Multi-frame move timeline variants (subtle squash/coil/smear — zero broken limb warps!)
+        poses["atk_5l_prep"] = variant(p_5l, angle_deg=4.5, squash_x=0.97, squash_y=1.02, shift_x=-6.0)
+        poses["atk_5l"] = p_5l
+        poses["atk_5l_follow"] = variant(p_5l, angle_deg=-3.5, squash_x=1.02, squash_y=0.98, shift_x=4.0)
+
+        poses["atk_5m_prep"] = variant(p_5m, angle_deg=6.0, squash_x=0.96, squash_y=1.02, shift_x=-10.0)
+        poses["atk_5m_smear"] = variant(p_5m, angle_deg=-5.0, squash_x=1.06, squash_y=0.96, shift_x=12.0)
+        poses["atk_5m"] = p_5m
+        poses["atk_5m_follow"] = variant(p_5m, angle_deg=-2.5, squash_x=1.01, squash_y=0.98, shift_x=6.0)
+
+        poses["atk_5h_coil"] = variant(p_5h_prep, angle_deg=7.0, squash_x=0.97, squash_y=0.98, shift_x=-12.0)
+        poses["atk_5h_prep"] = p_5h_prep
+        poses["atk_5h_smear"] = variant(p_5h, angle_deg=-5.5, squash_x=1.06, squash_y=0.95, shift_x=14.0)
+        poses["atk_5h"] = p_5h
+        poses["atk_5h_follow"] = variant(p_5h, angle_deg=-2.0, squash_x=1.02, squash_y=0.98, shift_x=6.0)
+        poses["atk_5h_settle"] = variant(stance_im_pair := (stance_im, st_ax, st_ay), angle_deg=-4.5, squash_x=1.02, squash_y=0.97, shift_x=4.0)
+
+        poses["atk_2l_prep"] = p_2l_prep
+        poses["atk_2l"] = p_2l
+        poses["atk_2l_follow"] = variant(p_2l, angle_deg=-3.0, squash_x=1.02, squash_y=0.98, shift_x=4.0)
+
+        poses["atk_2m_prep"] = variant(crouch_real, angle_deg=5.0, squash_x=0.97, squash_y=0.99, shift_x=-8.0)
+        poses["atk_2m_smear"] = variant(p_2m_smear_base, angle_deg=-3.0, squash_x=1.05, squash_y=0.97, shift_x=10.0)
+        poses["atk_2m"] = p_2m
+        poses["atk_2m_follow"] = variant(p_2m, angle_deg=-1.5, squash_x=1.0, squash_y=1.0, shift_x=4.0)
+
+        poses["atk_2h_prep"] = variant(crouch_real, angle_deg=6.0, squash_x=0.98, squash_y=0.95, shift_x=-6.0)
+        poses["atk_2h_smear"] = variant(p_2h, angle_deg=-4.0, squash_x=0.97, squash_y=1.05, shift_x=6.0)
+        poses["atk_2h"] = p_2h
+        poses["atk_2h_follow"] = variant(p_2h, angle_deg=2.5, squash_x=1.0, squash_y=1.0, shift_x=2.0)
+
+        poses["atk_jl_prep"] = (aerial_im, ae_ax, ae_ay)
+        poses["atk_jl"] = p_jl
+        poses["atk_jm_prep"] = variant(p_jm, angle_deg=6.0, squash_x=0.97, squash_y=1.0, grounded=False)
+        poses["atk_jm"] = p_jm
+        poses["atk_jh_prep"] = p_jh_prep
+        poses["atk_jh_smear"] = variant(p_jh, angle_deg=-6.0, squash_x=1.05, squash_y=0.97, grounded=False)
+        poses["atk_jh"] = p_jh
+
+        poses["atk_sp1_prep"] = variant(p_sp1, angle_deg=6.0, squash_x=0.97, squash_y=1.01, shift_x=-8.0)
+        poses["atk_sp1"] = p_sp1
+        poses["atk_sp1_follow"] = variant(p_sp1, angle_deg=-3.5, squash_x=1.02, squash_y=0.98, shift_x=6.0)
+
+        poses["atk_sp2_prep"] = p_sp3_prep
+        poses["atk_sp2_0"] = variant(p_sp2, angle_deg=4.0, squash_x=0.97, squash_y=1.04, grounded=False)
+        poses["atk_sp2"] = p_sp2
+        poses["atk_sp2_1"] = variant(p_sp2, angle_deg=-4.5, squash_x=0.96, squash_y=1.06, grounded=False)
+
+        poses["atk_sp3_prep"] = p_sp3_prep
+        poses["atk_sp3"] = p_sp3
+        poses["atk_sp3_follow"] = variant(p_sp3, angle_deg=-3.5, squash_x=1.04, squash_y=0.97, shift_x=8.0)
+
+        # Defense: Guard Impact Recoil + Low Crouch Guard
+        poses["block_high"] = p_block
+        poses["block_high_hit"] = variant(p_block, angle_deg=5.8, squash_x=0.97, squash_y=1.02, shift_x=-8.0)
+        poses["block_low"] = variant(crouch_real, angle_deg=3.5, squash_x=0.98, squash_y=0.99, shift_x=-4.0)
+        poses["block_low_hit"] = variant(crouch_real, angle_deg=7.5, squash_x=0.96, squash_y=0.97, shift_x=-10.0)
+
+        # Legacy move-pose aliases
+        poses["atk_windup"] = poses["atk_5l_prep"]
+        poses["atk_light"] = poses["atk_5l"]
+        poses["atk_mid"] = poses["atk_5m"]
+        poses["atk_heavy_prep"] = poses["atk_5h_prep"]
+        poses["atk_heavy_cleave"] = poses["atk_5h"]
+        poses["atk_crouch_low"] = poses["atk_2m"]
+        poses["atk_crouch_up"] = poses["atk_2h"]
+        poses["atk_air_slash"] = poses["atk_jm"]
+        poses["atk_special_up"] = poses["atk_sp2"]
+        poses["atk_special_fwd"] = poses["atk_sp3"]
+
+        # Hurt, Flat Knockdown & 4-stage Wakeup (auto-uses real hurt/knockdown when rin_sheet_f exists)
+        hurt_src = load_opt("hurt_real", "guard")
+        if "hurt_real" in meta:
+            poses["hurt_snap"] = variant(hurt_src, angle_deg=7.5, squash_x=1.01, squash_y=0.98, shift_x=12.0)
+            poses["hurt_heavy"] = variant(hurt_src, angle_deg=4.5, squash_x=1.03, squash_y=0.95, shift_x=8.0)
+            poses["hurt_reel_1"] = variant(hurt_src, angle_deg=5.5, squash_x=1.04, squash_y=0.94, shift_x=10.0)
+            poses["hurt_light"] = variant(hurt_src, angle_deg=2.5, squash_x=1.01, squash_y=0.97, shift_x=6.0)
+            poses["hurt_reel_2"] = variant(hurt_src, angle_deg=1.5, squash_x=1.01, squash_y=0.98, shift_x=4.0)
+            poses["hurt_recover"] = variant(guard_im_pair := (guard_im, gu_ax, gu_ay), angle_deg=3.0, squash_x=1.01, squash_y=0.98, shift_x=3.0)
+            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.28, hair_dy=24.0)
+            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.45, hair_dy=18.0)
+            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.78, hair_dy=-14.0)
+        else:
+            poses["hurt_snap"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=18.0)
+            poses["hurt_heavy"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-50.0, shift_x=14.0)
+            poses["hurt_reel_1"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=11.5, squash_x=1.05, squash_y=0.92, rear_pivot_dx=-50.0, shift_x=16.0)
+            poses["hurt_light"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=10.0)
+            poses["hurt_reel_2"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=7.0)
+            poses["hurt_recover"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=3.0)
+            poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.34, hair_dy=28.0)
+            poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.52, hair_dy=22.0)
+            poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.88, hair_dy=-18.0)
+
+        if "knockdown_real" in meta:
+            kd_im, kd_ax, kd_ay = load("knockdown_real")
+            kd_sw = max(16, int(round(kd_im.width * 1.05)))
+            kd_sh = max(16, int(round(kd_im.height * 0.84)))
+            poses["knockdown_slam"] = (kd_im.resize((kd_sw, kd_sh), Image.Resampling.BICUBIC), int(round(kd_ax * 1.05)), int(round(kd_ay * 0.84)))
+            poses["knockdown_ground"] = (kd_im, kd_ax, kd_ay)
+        else:
+            poses["knockdown_slam"] = build_knockdown_slam(guard_im, gu_ax, gu_ay, 298, converge_legs=True, x_split=188.0, y_foot=534.0, rot_deg=93.5)
+            poses["knockdown_ground"] = build_knockdown_ground(guard_im, gu_ax, gu_ay, 298, converge_legs=True, x_split=188.0, y_foot=534.0, rot_deg=91.5)
+
+        poses["wakeup_push"] = variant(crouch_real, angle_deg=-10.0, squash_x=1.05, squash_y=0.86, shift_x=6.0)
+        poses["wakeup_rise"] = variant(crouch_real, angle_deg=-3.5, squash_x=1.01, squash_y=0.98, shift_x=2.0)
     elif char_id == "lia":
         lunge_im, lu_ax, lu_ay = load("lunge")
         heroic_im, he_ax, he_ay = load("heroic")
+        has_new_sheets = "atk_5m" in meta
 
-        # 10 Dedicated Attack & Special Poses for Lia
-        poses["atk_windup"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 318, 418, 515, 228,
-            drop_px=16.0, lean_rad=-0.16, knee_bow=12.0, back_foot_dx=-10.0, min_leg_x=144.0
-        )
-        poses["atk_light"] = drop_and_lean_grounded(
-            lunge_im, lu_ax, lu_ay, 290, 390, 485, 264,
-            drop_px=8.0, lean_rad=0.10, knee_bow=12.0, front_foot_dx=22.0
-        )
-        poses["atk_mid"] = drop_and_lean_grounded(
-            lunge_im, lu_ax, lu_ay, 290, 390, 485, 264,
-            drop_px=18.0, lean_rad=0.16, knee_bow=18.0, front_foot_dx=34.0, back_foot_dx=-12.0
-        )
-        poses["atk_heavy_prep"] = drop_and_lean_grounded(
-            heroic_im, he_ax, he_ay, 340, 455, 588, 125,
-            drop_px=28.0, lean_rad=-0.18, knee_bow=20.0, back_foot_dx=-14.0
-        )
-        poses["atk_heavy_cleave"] = drop_and_lean_grounded(
-            lunge_im, lu_ax, lu_ay, 290, 390, 485, 264,
-            drop_px=38.0, lean_rad=0.22, knee_bow=26.0, front_foot_dx=42.0, back_foot_dx=-18.0
-        )
-        poses["atk_crouch_low"] = drop_and_lean_grounded(
-            lunge_im, lu_ax, lu_ay, 290, 390, 485, 264,
-            drop_px=52.0, lean_rad=0.14, knee_bow=28.0, front_foot_dx=30.0
-        )
-        poses["atk_crouch_up"] = drop_and_lean_grounded(
-            stance_im, st_ax, st_ay, 318, 418, 515, 228,
-            drop_px=14.0, lean_rad=-0.16, knee_bow=18.0, front_foot_dx=20.0, min_leg_x=144.0
-        )
-        poses["atk_air_slash"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -220, 0.22, hair_dy=-14.0)
-        poses["atk_special_up"] = rotate_air_pose(dash_im, da_ax, da_ay, -195, 0.08, hair_dy=0.0)
-        poses["atk_special_fwd"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -220, 0.34, hair_dy=-20.0)
+        if has_new_sheets:
+            p_5l = load("atk_5l")
+            p_5m = load("atk_5m")
+            p_5h_prep = load("atk_5h_prep")
+            p_5h = load("atk_5h")
+            crouch_real = load("crouch_real")
+            p_2l = load("atk_2l")
+            p_2m = load("atk_2m")
+            p_2h = load("atk_2h")
+            p_jl = load("atk_jl")
+            p_jm = load("atk_jm")
+            p_jh = load("atk_jh")
+            p_sp1 = load("atk_sp1")
+            p_sp2_prep = load("atk_sp2_prep")
+            p_sp2 = load("atk_sp2")
+            p_sp3 = load("atk_sp3")
+            p_block = load("block_high")
+        else:
+            # High-craft procedural silhouettes across Lia's unified-scale poses until lia_sheet_b..f are generated
+            p_5l = drop_and_lean_grounded(lunge_im, lu_ax, lu_ay, 323, 435, 516, 294, drop_px=8.0, lean_rad=0.10, knee_bow=12.0, front_foot_dx=22.0)
+            p_5m = drop_and_lean_grounded(lunge_im, lu_ax, lu_ay, 323, 435, 516, 294, drop_px=18.0, lean_rad=0.17, knee_bow=18.0, front_foot_dx=34.0, back_foot_dx=-12.0)
+            p_5h_prep = drop_and_lean_grounded(heroic_im, he_ax, he_ay, 326, 436, 542, 120, drop_px=26.0, lean_rad=-0.18, knee_bow=20.0, back_foot_dx=-14.0)
+            p_5h = drop_and_lean_grounded(lunge_im, lu_ax, lu_ay, 323, 435, 516, 294, drop_px=38.0, lean_rad=0.23, knee_bow=26.0, front_foot_dx=42.0, back_foot_dx=-18.0)
+            crouch_real = (crouch_im, cr_ax, cr_ay)
+            p_2l = drop_and_lean_grounded(lunge_im, lu_ax, lu_ay, 323, 435, 516, 294, drop_px=48.0, lean_rad=0.11, knee_bow=26.0, front_foot_dx=24.0)
+            p_2m = drop_and_lean_grounded(lunge_im, lu_ax, lu_ay, 323, 435, 516, 294, drop_px=56.0, lean_rad=0.18, knee_bow=30.0, front_foot_dx=40.0)
+            p_2h = drop_and_lean_grounded(stance_im, st_ax, st_ay, 318, 418, 515, 228, drop_px=14.0, lean_rad=-0.17, knee_bow=18.0, front_foot_dx=22.0, min_leg_x=144.0)
+            p_jl = rotate_air_pose(aerial_im, ae_ax, ae_ay, -220, 0.16, hair_dy=-10.0)
+            p_jm = rotate_air_pose(lunge_im, lu_ax, lu_ay, -220, 0.24, hair_dy=-14.0)
+            p_jh = rotate_air_pose(heroic_im, he_ax, he_ay, -230, 0.36, hair_dy=-20.0)
+            p_sp1 = drop_and_lean_grounded(stance_im, st_ax, st_ay, 318, 418, 515, 228, drop_px=16.0, lean_rad=0.12, knee_bow=16.0, front_foot_dx=22.0, min_leg_x=144.0)
+            p_sp2_prep = drop_and_lean_grounded(stance_im, st_ax, st_ay, 318, 418, 515, 228, drop_px=26.0, lean_rad=-0.15, knee_bow=18.0, back_foot_dx=-14.0, min_leg_x=144.0)
+            p_sp2 = rotate_air_pose(dash_im, da_ax, da_ay, -195, 0.08, hair_dy=0.0)
+            p_sp3 = rotate_air_pose(dash_im, da_ax, da_ay, -205, 0.42, hair_dy=-24.0)
+            p_block = variant((stance_im, st_ax, st_ay), angle_deg=3.0, squash_x=0.99, squash_y=0.99)
 
-        # 12 Detailed, Anatomically Coherent Hurt, Flat Knockdown, Slam & Wakeup Poses for Lia (zero spear kink!)
-        poses["hurt_snap"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=18.0)
-        poses["hurt_heavy"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-42.0, shift_x=14.0)
-        poses["hurt_reel_1"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=11.5, squash_x=1.05, squash_y=0.92, rear_pivot_dx=-42.0, shift_x=16.0)
-        poses["hurt_light"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=10.0)
-        poses["hurt_reel_2"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=7.0)
-        poses["hurt_recover"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=3.0)
-        poses["hurt_air_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.34, hair_dy=28.0)
-        poses["hurt_air"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.52, hair_dy=24.0)
-        poses["hurt_air_down"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.88, hair_dy=-18.0)
-        poses["knockdown_slam"] = build_knockdown_slam(heroic_im, he_ax, he_ay, 330, converge_legs=False)
-        poses["knockdown_ground"] = build_knockdown_ground(heroic_im, he_ax, he_ay, 330, converge_legs=False)
-        poses["wakeup_rise"] = drop_and_lean_grounded(
-            crouch_im, cr_ax, cr_ay, 275, 368, 444, 265,
-            drop_px=24.0, lean_rad=0.18, knee_bow=20.0, min_leg_x=144.0
-        )
+        poses["atk_5l_prep"] = variant(p_5l, angle_deg=4.5, squash_x=0.97, squash_y=1.01, shift_x=-6.0)
+        poses["atk_5l"] = p_5l
+        poses["atk_5l_follow"] = variant(p_5l, angle_deg=-3.0, squash_x=1.02, squash_y=0.98, shift_x=4.0)
+
+        poses["atk_5m_prep"] = variant(p_5m, angle_deg=6.0, squash_x=0.96, squash_y=1.02, shift_x=-10.0)
+        poses["atk_5m_smear"] = variant(p_5m, angle_deg=-5.0, squash_x=1.06, squash_y=0.96, shift_x=12.0)
+        poses["atk_5m"] = p_5m
+        poses["atk_5m_follow"] = variant(p_5m, angle_deg=-2.0, squash_x=1.01, squash_y=0.99, shift_x=5.0)
+
+        poses["atk_5h_coil"] = variant(p_5h_prep, angle_deg=6.5, squash_x=0.97, squash_y=0.98, shift_x=-10.0)
+        poses["atk_5h_prep"] = p_5h_prep
+        poses["atk_5h_smear"] = variant(p_5h, angle_deg=-5.0, squash_x=1.06, squash_y=0.95, shift_x=14.0)
+        poses["atk_5h"] = p_5h
+        poses["atk_5h_follow"] = variant(p_5h, angle_deg=-2.0, squash_x=1.01, squash_y=0.98, shift_x=6.0)
+        poses["atk_5h_settle"] = variant((stance_im, st_ax, st_ay), angle_deg=-4.0, squash_x=1.01, squash_y=0.98, shift_x=4.0)
+
+        poses["atk_2l_prep"] = crouch_real
+        poses["atk_2l"] = p_2l
+        poses["atk_2l_follow"] = variant(p_2l, angle_deg=-2.5, squash_x=1.01, squash_y=0.99, shift_x=4.0)
+
+        poses["atk_2m_prep"] = variant(crouch_real, angle_deg=4.5, squash_x=0.97, squash_y=0.99, shift_x=-8.0)
+        poses["atk_2m_smear"] = variant(p_2m, angle_deg=-3.5, squash_x=1.05, squash_y=0.96, shift_x=10.0)
+        poses["atk_2m"] = p_2m
+        poses["atk_2m_follow"] = variant(p_2m, angle_deg=-1.5, squash_x=1.0, squash_y=1.0, shift_x=4.0)
+
+        poses["atk_2h_prep"] = variant(crouch_real, angle_deg=5.5, squash_x=0.98, squash_y=0.96, shift_x=-6.0)
+        poses["atk_2h_smear"] = variant(p_2h, angle_deg=-4.0, squash_x=0.97, squash_y=1.05, shift_x=6.0)
+        poses["atk_2h"] = p_2h
+        poses["atk_2h_follow"] = variant(p_2h, angle_deg=2.0, squash_x=1.0, squash_y=1.0, shift_x=2.0)
+
+        poses["atk_jl_prep"] = (aerial_im, ae_ax, ae_ay)
+        poses["atk_jl"] = p_jl
+        poses["atk_jm_prep"] = variant(p_jm, angle_deg=5.0, squash_x=0.97, squash_y=1.0, grounded=False)
+        poses["atk_jm"] = p_jm
+        if has_new_sheets:
+            poses["atk_jh_prep"] = variant(p_5h_prep, angle_deg=4.0, squash_x=0.97, squash_y=1.02, grounded=False)
+        else:
+            poses["atk_jh_prep"] = rotate_air_pose(heroic_im, he_ax, he_ay, -240, -0.18, hair_dy=12.0)
+        poses["atk_jh_smear"] = variant(p_jh, angle_deg=-5.5, squash_x=1.05, squash_y=0.97, grounded=False)
+        poses["atk_jh"] = p_jh
+
+        poses["atk_sp1_prep"] = variant(p_sp1, angle_deg=5.5, squash_x=0.97, squash_y=1.01, shift_x=-8.0)
+        poses["atk_sp1"] = p_sp1
+        poses["atk_sp1_follow"] = variant(p_sp1, angle_deg=-3.0, squash_x=1.02, squash_y=0.98, shift_x=6.0)
+
+        poses["atk_sp2_prep"] = p_sp2_prep
+        poses["atk_sp2_0"] = variant(p_sp2, angle_deg=-2.5, squash_x=1.06, squash_y=0.94, grounded=False)
+        poses["atk_sp2"] = p_sp2
+        poses["atk_sp2_1"] = variant(p_sp2, angle_deg=3.0, squash_x=1.03, squash_y=0.98, grounded=False)
+
+        poses["atk_sp3_prep"] = poses["atk_jh_prep"]
+        poses["atk_sp3"] = p_sp3
+        poses["atk_sp3_follow"] = variant(p_sp3, angle_deg=4.0, squash_x=1.03, squash_y=0.97, grounded=False)
+
+        poses["block_high"] = p_block
+        poses["block_high_hit"] = variant(p_block, angle_deg=5.5, squash_x=0.97, squash_y=1.02, shift_x=-8.0)
+        poses["block_low"] = variant(crouch_real, angle_deg=3.5, squash_x=0.98, squash_y=0.99, shift_x=-4.0)
+        poses["block_low_hit"] = variant(crouch_real, angle_deg=7.5, squash_x=0.96, squash_y=0.97, shift_x=-10.0)
+
+        poses["atk_windup"] = poses["atk_5l_prep"]
+        poses["atk_light"] = poses["atk_5l"]
+        poses["atk_mid"] = poses["atk_5m"]
+        poses["atk_heavy_prep"] = poses["atk_5h_prep"]
+        poses["atk_heavy_cleave"] = poses["atk_5h"]
+        poses["atk_crouch_low"] = poses["atk_2m"]
+        poses["atk_crouch_up"] = poses["atk_2h"]
+        poses["atk_air_slash"] = poses["atk_jm"]
+        poses["atk_special_up"] = poses["atk_sp2"]
+        poses["atk_special_fwd"] = poses["atk_sp3"]
+
+        # Detailed, Anatomically Coherent Hurt, Flat Knockdown, Slam & 4-stage Wakeup for Lia
+        hurt_src = load_opt("hurt_real", "stance")
+        if "hurt_real" in meta:
+            poses["hurt_snap"] = variant(hurt_src, angle_deg=7.5, squash_x=1.01, squash_y=0.98, shift_x=12.0)
+            poses["hurt_heavy"] = variant(hurt_src, angle_deg=4.5, squash_x=1.03, squash_y=0.95, shift_x=8.0)
+            poses["hurt_reel_1"] = variant(hurt_src, angle_deg=5.5, squash_x=1.04, squash_y=0.94, shift_x=10.0)
+            poses["hurt_light"] = variant(hurt_src, angle_deg=2.5, squash_x=1.01, squash_y=0.97, shift_x=6.0)
+            poses["hurt_reel_2"] = variant(hurt_src, angle_deg=1.5, squash_x=1.01, squash_y=0.98, shift_x=4.0)
+            poses["hurt_recover"] = variant((stance_im, st_ax, st_ay), angle_deg=2.8, squash_x=1.01, squash_y=0.98, shift_x=3.0)
+            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.28, hair_dy=24.0)
+            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.45, hair_dy=18.0)
+            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.78, hair_dy=-14.0)
+        else:
+            poses["hurt_snap"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=18.0)
+            poses["hurt_heavy"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-42.0, shift_x=14.0)
+            poses["hurt_reel_1"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=11.5, squash_x=1.05, squash_y=0.92, rear_pivot_dx=-42.0, shift_x=16.0)
+            poses["hurt_light"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=10.0)
+            poses["hurt_reel_2"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=7.0)
+            poses["hurt_recover"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=3.0)
+            poses["hurt_air_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.34, hair_dy=28.0)
+            poses["hurt_air"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.52, hair_dy=24.0)
+            poses["hurt_air_down"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.88, hair_dy=-18.0)
+
+        if "knockdown_real" in meta:
+            kd_im, kd_ax, kd_ay = load("knockdown_real")
+            kd_sw = max(16, int(round(kd_im.width * 1.05)))
+            kd_sh = max(16, int(round(kd_im.height * 0.84)))
+            poses["knockdown_slam"] = (kd_im.resize((kd_sw, kd_sh), Image.Resampling.BICUBIC), int(round(kd_ax * 1.05)), int(round(kd_ay * 0.84)))
+            poses["knockdown_ground"] = (kd_im, kd_ax, kd_ay)
+        else:
+            poses["knockdown_slam"] = build_knockdown_slam(heroic_im, he_ax, he_ay, 330, converge_legs=False)
+            poses["knockdown_ground"] = build_knockdown_ground(heroic_im, he_ax, he_ay, 330, converge_legs=False)
+
+        if "crouch_real" in meta:
+            poses["wakeup_push"] = variant(crouch_real, angle_deg=-9.5, squash_x=1.05, squash_y=0.86, shift_x=6.0)
+            poses["wakeup_rise"] = variant(crouch_real, angle_deg=-3.5, squash_x=1.01, squash_y=0.98, shift_x=2.0)
+        else:
+            poses["wakeup_push"] = drop_and_lean_grounded(
+                crouch_im, cr_ax, cr_ay, 275, 368, 444, 265,
+                drop_px=34.0, lean_rad=0.24, knee_bow=24.0, min_leg_x=144.0
+            )
+            poses["wakeup_rise"] = drop_and_lean_grounded(
+                crouch_im, cr_ax, cr_ay, 275, 368, 444, 265,
+                drop_px=18.0, lean_rad=0.14, knee_bow=18.0, min_leg_x=144.0
+            )
     else:
         # Enka & Kirisame share [stance, guard, lunge, heroic, dash, aerial] base poses
         lunge_im, lu_ax, lu_ay = load("lunge")
@@ -510,8 +717,8 @@ def generate_character_combat(char_id: str) -> None:
     for pose_name, (im, ax, ay) in poses.items():
         f1 = f"{pose_name}.png"
         f2 = f"{pose_name}_p2.png"
-        im.save(os.path.join(sprite_dir, f1))
-        apply_p2_palette(im, char_id).save(os.path.join(sprite_dir, f2))
+        atomic_save_png(im, os.path.join(sprite_dir, f1))
+        atomic_save_png(apply_p2_palette(im, char_id), os.path.join(sprite_dir, f2))
         meta[pose_name] = {
             "file": f1,
             "fileP2": f2,
@@ -542,7 +749,39 @@ def generate_character_combat(char_id: str) -> None:
 
     debug_path = os.path.join(RAW_DIR, f"debug_combat_{char_id}.png")
     strip.convert("RGB").save(debug_path)
-    print(f"  -> Wrote 22 combat/damage poses + {debug_path}")
+    print(f"  -> Wrote {len(poses)} combat/damage poses + {debug_path}")
+
+    if char_id in ("rin", "lia"):
+        # Multi-row console animation contact sheet with standing (cyan) & crouching (yellow) head reference lines
+        grid_keys = [
+            "stance", "crouch_enter", "crouch_0", "block_high", "block_high_hit", "block_low", "block_low_hit",
+            "atk_5l_prep", "atk_5l", "atk_5m_prep", "atk_5m", "atk_5h_prep", "atk_5h",
+            "atk_2l_prep", "atk_2l", "atk_2m_smear", "atk_2m", "atk_2h_prep", "atk_2h",
+            "atk_jl", "atk_jm", "atk_jh_prep", "atk_jh", "atk_sp1", "atk_sp2_0", "atk_sp2_1", "atk_sp3_prep", "atk_sp3",
+            "hurt_snap", "knockdown_ground", "wakeup_push", "wakeup_rise", "victory_real",
+        ]
+        all_keys = [k for k in grid_keys if k in meta]
+        cols = 7
+        rows = max(1, (len(all_keys) + cols - 1) // cols)
+        cw, ch = 480, 680
+        sheet = Image.new("RGBA", (cw * cols, ch * rows), (14, 16, 30, 255))
+        sdraw = ImageDraw.Draw(sheet)
+        for idx, k in enumerate(all_keys):
+            r, c = divmod(idx, cols)
+            x0 = c * cw
+            y0 = r * ch
+            fy = y0 + ch - 46
+            sdraw.line([(x0, fy), (x0 + cw, fy)], fill=(255, 42, 160, 255), width=3)
+            sdraw.line([(x0, fy - 520), (x0 + cw, fy - 520)], fill=(38, 198, 255, 130), width=1)
+            sdraw.line([(x0, fy - 365), (x0 + cw, fy - 365)], fill=(250, 204, 21, 130), width=1)
+            im_k, ax_k, ay_k = load(k)
+            cx = x0 + cw // 2
+            sdraw.line([(cx, y0 + 28), (cx, fy)], fill=(70, 90, 140, 140), width=1)
+            sheet.paste(im_k, (cx - ax_k, fy - ay_k), im_k)
+            sdraw.text((x0 + 12, y0 + 10), k, fill=(255, 225, 110, 255))
+        cpath = os.path.join(RAW_DIR, f"debug_console_{char_id}.png")
+        sheet.convert("RGB").save(cpath)
+        print(f"  -> Wrote multi-row contact sheet {cpath} ({len(all_keys)} poses)")
 
 
 if __name__ == "__main__":

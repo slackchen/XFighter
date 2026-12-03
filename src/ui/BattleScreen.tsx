@@ -108,7 +108,13 @@ export function BattleScreen({
     const camera = new Camera();
     const vfx = new VFXManager();
     const stageRenderer = new StageRenderer(config.stageId);
-    const fighterRenderer = new FighterRenderer([config.p1Char, config.p2Char]);
+    const fighterRenderer = new FighterRenderer(
+      [config.p1Char, config.p2Char],
+      [
+        { charId: config.p1Char, palette: config.p1Palette },
+        { charId: config.p2Char, palette: config.p2Palette },
+      ]
+    );
     const engine = new CombatEngine(config, input, camera, vfx, audioManager);
     engineRef.current = engine;
 
