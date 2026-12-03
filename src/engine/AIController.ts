@@ -1,4 +1,4 @@
-import { GROUND_Y, MAX_TENSION } from './constants';
+import { GROUND_Y, MAX_TENSION, STAGE_LEFT, STAGE_RIGHT } from './constants';
 import type { Fighter } from './Fighter';
 import type { AIDifficulty, MoveId, PlayerInputState, Projectile, SpecialTier } from './types';
 
@@ -59,6 +59,11 @@ export class AIController {
   private threatSeenFrames = 0;
   private queuedCombo: QueuedStep[] = [];
   private comboStepCooldown = 0;
+  private okiGoal: MoveGoal = 'idle';
+  private okiGoalTimer = 0;
+  private wasOpponentDowned = false;
+  private lastLoco: MoveGoal = 'idle';
+  private locoHoldFrames = 0;
 
   constructor(difficulty: AIDifficulty) {
     this.difficulty = difficulty;
@@ -80,6 +85,16 @@ export class AIController {
     this.threatSeenFrames = 0;
     this.queuedCombo = [];
     this.comboStepCooldown = 0;
+    this.okiGoal = 'idle';
+    this.okiGoalTimer = 0;
+    this.wasOpponentDowned = false;
+    this.lastLoco = 'idle';
+    this.locoHoldFrames = 0;
+  }
+
+  private clearLocoHold(): void {
+    this.lastLoco = 'idle';
+    this.locoHoldFrames = 0;
   }
 
   private nextDecisionCooldown(): number {
@@ -93,6 +108,15 @@ export class AIController {
     const dx = opponent.x - self.x;
     const dist = Math.abs(dx);
     const facing: 1 | -1 = dx >= 0 ? 1 : -1;
+    const corneredBack =
+      (facing === 1 && self.x <= STAGE_LEFT + 30) || (facing === -1 && self.x >= STAGE_RIGHT - 30);
+    const nearWallBack =
+      (facing === 1 && self.x <= STAGE_LEFT + 120) || (facing === -1 && self.x >= STAGE_RIGHT - 120);
+
+    if (this.locoHoldFrames > 0) this.locoHoldFrames--;
+    if (!self.canAct()) {
+      this.clearLocoHold();
+    }
 
     const reactionScale = this.difficulty === 'master' ? 1.0 : this.difficulty === 'arcade' ? 0.65 : 0.34;
     const aiCfg = self.profile.aiProfile;
@@ -100,7 +124,7 @@ export class AIController {
     const prefMax = aiCfg.preferredMax;
 
     // 1. Track crowding inside preferred neutral band so AI avoids smothering the player
-    if (dist < prefMin - 20) {
+    if (dist < prefMin - 20 && !corneredBack) {
       this.closeRangeTicks++;
     } else {
       this.closeRangeTicks = Math.max(0, this.closeRangeTicks - 2);
@@ -116,6 +140,7 @@ export class AIController {
         const nextStep = this.queuedCombo.shift()!;
         this.applyMoveButton(input, nextStep.move, facing, nextStep.tier ?? 'medium');
         this.comboStepCooldown = 4;
+        this.clearLocoHold();
         return input;
       }
     }
@@ -158,6 +183,8 @@ export class AIController {
       this.blockTimer--;
       this.setBack(input, facing);
       if (this.blockLow) input.down = true;
+      this.lastLoco = this.blockLow ? 'crouch' : corneredBack ? 'idle' : 'retreat';
+      this.locoHoldFrames = 0;
       return input;
     }
 
@@ -179,6 +206,7 @@ export class AIController {
           this.applyMoveButton(input, '2H', facing, tier);
         }
         this.decisionCooldown = this.difficulty === 'master' ? 14 : this.difficulty === 'arcade' ? 22 : 34;
+        this.clearLocoHold();
         return input;
       }
     }
@@ -210,34 +238,67 @@ export class AIController {
           this.applyMoveButton(input, 'special_3', facing, 'medium');
         }
         this.decisionCooldown = this.nextDecisionCooldown();
+        this.clearLocoHold();
         return input;
       }
     }
 
-    // 6. Respect downed / waking opponent instead of crowding on top of them
+    // 6. Respect downed / waking opponent with committed, hysteresis-protected oki spacing
     if (opponent.state === 'knockdown' || opponent.state === 'wakeup') {
-      if (dist < 305) {
-        if (dist < 215 && self.isGrounded && self.canAct() && Math.random() < 0.08) {
-          input.dashPressed = true;
-          this.setBack(input, facing);
-          return input;
+      if (this.decisionCooldown > 0) this.decisionCooldown--;
+      const justDowned = !this.wasOpponentDowned;
+      this.wasOpponentDowned = true;
+      if (this.okiGoalTimer > 0) this.okiGoalTimer--;
+
+      if (justDowned || this.okiGoalTimer <= 0) {
+        if (dist < 285 && !nearWallBack) {
+          if (dist < 200 && self.isGrounded && self.canAct() && this.decisionCooldown <= 0 && Math.random() < 0.35) {
+            input.dashPressed = true;
+            this.setBack(input, facing);
+            this.decisionCooldown = this.nextDecisionCooldown();
+            this.okiGoal = 'idle';
+            this.okiGoalTimer = 24;
+            this.clearLocoHold();
+            return input;
+          }
+          this.okiGoal = 'retreat';
+          this.okiGoalTimer = 22 + Math.floor(Math.random() * 14);
+        } else if (dist > 540) {
+          this.okiGoal = 'approach';
+          this.okiGoalTimer = 22 + Math.floor(Math.random() * 14);
+        } else {
+          this.okiGoal = Math.random() < 0.35 ? 'crouch' : 'idle';
+          this.okiGoalTimer = 26 + Math.floor(Math.random() * 18);
         }
-        this.setBack(input, facing);
-        return input;
       }
-      if (dist <= 430) {
-        if (this.decisionCooldown <= 0 && Math.random() < 0.28 * reactionScale) {
+
+      if (this.okiGoal === 'retreat' && (dist >= 340 || corneredBack)) {
+        this.okiGoal = Math.random() < 0.35 ? 'crouch' : 'idle';
+        this.okiGoalTimer = 24 + Math.floor(Math.random() * 16);
+      } else if (this.okiGoal === 'approach' && dist <= 430) {
+        this.okiGoal = 'idle';
+        this.okiGoalTimer = 24 + Math.floor(Math.random() * 14);
+      }
+
+      if (dist >= 300 && dist <= 470 && self.isGrounded && self.canAct() && this.decisionCooldown <= 0) {
+        this.decisionCooldown = this.nextDecisionCooldown();
+        if (Math.random() < 0.36 * reactionScale) {
           this.applyMoveButton(input, 'special_1', facing, 'light');
-          this.decisionCooldown = this.nextDecisionCooldown();
+          this.okiGoalTimer = 20;
+          this.clearLocoHold();
           return input;
         }
-        input.down = Math.random() < 0.4;
-        return input;
       }
+
+      this.applyLocomotion(input, this.okiGoal, facing, dist, corneredBack, self.canAct());
+      return input;
     }
+
+    this.wasOpponentDowned = false;
+    this.okiGoalTimer = 0;
 
     // 7. Update tactical state (Anti-crowding disengage -> neutral footsies / zoning / pressure)
-    if (this.closeRangeTicks > 42 && this.tactic !== 'disengage' && this.tactic !== 'pressure') {
+    if (this.closeRangeTicks > 42 && !nearWallBack && this.tactic !== 'disengage' && this.tactic !== 'pressure') {
       this.tactic = 'disengage';
       this.tacticTimer = 42 + Math.floor(Math.random() * 26);
       this.moveGoal = 'retreat';
@@ -245,22 +306,29 @@ export class AIController {
     } else if (this.tacticTimer > 0) {
       this.tacticTimer--;
     } else {
-      this.chooseNextTactic(dist, prefMin, prefMax, self);
+      this.chooseNextTactic(dist, prefMin, prefMax, self, nearWallBack);
     }
 
     // Disengage mode: explicitly step/backdash out to comfortable neutral spacing
     if (this.tactic === 'disengage') {
-      if (dist >= prefMin + 35) {
+      if (dist >= prefMin + 35 || corneredBack) {
         this.tactic = 'footsies';
         this.tacticTimer = 48;
+        this.closeRangeTicks = 0;
+        this.moveGoal = 'idle';
+        this.moveGoalTimer = 18;
       } else {
-        if (dist < 280 && self.isGrounded && self.canAct() && this.decisionCooldown <= 0 && Math.random() < 0.30) {
-          input.dashPressed = true;
-          this.setBack(input, facing);
+        if (this.decisionCooldown > 0) this.decisionCooldown--;
+        if (dist < 280 && self.isGrounded && self.canAct() && this.decisionCooldown <= 0) {
           this.decisionCooldown = this.nextDecisionCooldown();
-          return input;
+          if (Math.random() < 0.30) {
+            input.dashPressed = true;
+            this.setBack(input, facing);
+            this.clearLocoHold();
+            return input;
+          }
         }
-        this.setBack(input, facing);
+        this.applyLocomotion(input, 'retreat', facing, dist, corneredBack, self.canAct());
         return input;
       }
     }
@@ -269,8 +337,8 @@ export class AIController {
     if (this.moveGoalTimer > 0) {
       this.moveGoalTimer--;
     } else {
-      this.moveGoalTimer = 14 + Math.floor(Math.random() * 16);
-      this.pickMicroMoveGoal(dist, prefMin, prefMax);
+      this.moveGoalTimer = 20 + Math.floor(Math.random() * 16);
+      this.pickMicroMoveGoal(dist, prefMin, prefMax, nearWallBack);
     }
 
     // 9. Paced decision tick for pokes, specials, and air-checks
@@ -282,6 +350,7 @@ export class AIController {
 
       if (self.tension >= MAX_TENSION && dist < 440 && roll < 0.34 * reactionScale) {
         input.superPressed = true;
+        this.clearLocoHold();
         return input;
       }
 
@@ -290,13 +359,16 @@ export class AIController {
         if (roll < 0.44 * (0.55 + reactionScale * 0.45)) {
           const projTier: SpecialTier = dist > 640 ? 'heavy' : 'medium';
           this.applyMoveButton(input, 'special_1', facing, projTier);
+          this.clearLocoHold();
           return input;
         } else if (aiCfg.zoningBias > 0.35 && dist < 720 && this.tactic === 'pressure' && roll < 0.56) {
           this.applyMoveButton(input, aiCfg.pokeSpecial, facing, 'heavy');
+          this.clearLocoHold();
           return input;
         } else if (dist > 840 && roll < 0.72) {
           input.dashPressed = true;
           this.setForward(input, facing);
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.82) {
           this.moveGoal = 'approach';
@@ -307,53 +379,66 @@ export class AIController {
         // Sweet-spot neutral footsies band
         if (roll < 0.28) {
           this.applyMoveButton(input, 'special_1', facing, dist > prefMin + 60 ? 'medium' : 'light');
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.46) {
           this.applyMoveButton(input, '5M', facing);
           if (this.difficulty !== 'casual') {
             this.queuedCombo = [{ move: '5H' }, { move: aiCfg.pokeSpecial, tier: 'medium' }];
           }
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.58) {
           this.applyMoveButton(input, '2M', facing);
           if (this.difficulty !== 'casual') {
             this.queuedCombo = [{ move: '2H' }, { move: 'special_1', tier: 'heavy' }];
           }
+          this.clearLocoHold();
           return input;
         } else if (this.tactic === 'pressure' && roll < 0.72) {
           this.applyMoveButton(input, aiCfg.midSpecial, facing, 'medium');
+          this.clearLocoHold();
           return input;
         } else if (this.tactic === 'pressure' && roll < 0.80) {
           input.up = true;
           this.setForward(input, facing);
+          this.clearLocoHold();
           return input;
         } else {
-          this.pickMicroMoveGoal(dist, prefMin, prefMax);
+          this.pickMicroMoveGoal(dist, prefMin, prefMax, nearWallBack);
         }
       } else if (dist >= 255) {
         // Slightly inside comfortable spacing: mostly disengage back to neutral OR throw defensive poke
-        if (roll < 0.46) {
+        if (roll < 0.46 && !nearWallBack) {
           this.tactic = 'disengage';
           this.tacticTimer = 38;
-          this.setBack(input, facing);
+          this.applyLocomotion(input, 'retreat', facing, dist, corneredBack, self.canAct());
           return input;
         } else if (roll < 0.66) {
           this.applyMoveButton(input, '5M', facing);
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.82) {
           this.applyMoveButton(input, '2M', facing);
+          this.clearLocoHold();
           return input;
         } else {
           this.applyMoveButton(input, 'special_1', facing, 'light');
+          this.clearLocoHold();
           return input;
         }
       } else {
         // Close skirmish (< 255px): disengage / backdash OR fast check
-        if (roll < 0.44) {
+        if (roll < 0.44 && !nearWallBack) {
           this.tactic = 'disengage';
           this.tacticTimer = 38;
-          if (Math.random() < 0.45) input.dashPressed = true;
-          this.setBack(input, facing);
+          if (Math.random() < 0.45) {
+            input.dashPressed = true;
+            this.setBack(input, facing);
+            this.clearLocoHold();
+          } else {
+            this.applyLocomotion(input, 'retreat', facing, dist, corneredBack, self.canAct());
+          }
           return input;
         } else if (roll < 0.64) {
           this.applyMoveButton(input, '5L', facing);
@@ -365,18 +450,22 @@ export class AIController {
           } else if (this.difficulty === 'arcade') {
             this.queuedCombo = [{ move: '5M' }, { move: 'special_1', tier: 'light' }];
           }
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.80) {
           this.applyMoveButton(input, '2L', facing);
           if (this.difficulty !== 'casual') {
             this.queuedCombo = [{ move: '2M' }, { move: 'special_2', tier: 'light' }];
           }
+          this.clearLocoHold();
           return input;
         } else if (roll < 0.90) {
           this.applyMoveButton(input, '5H', facing);
+          this.clearLocoHold();
           return input;
         } else {
           this.applyMoveButton(input, 'special_2', facing, 'light');
+          this.clearLocoHold();
           return input;
         }
       }
@@ -386,26 +475,74 @@ export class AIController {
     if (!self.isGrounded && self.vy > -140 && dist < 260 && Math.random() < 0.22) {
       if (Math.random() < 0.5) input.mediumPressed = true;
       else input.heavyPressed = true;
+      this.clearLocoHold();
       return input;
     }
 
-    // Apply micro locomotion goal — never blindly push inside prefMin unless actively pressuring
-    if (this.moveGoal === 'approach' && (dist > prefMin - 15 || this.tactic === 'pressure')) {
-      this.setForward(input, facing);
-    } else if (this.moveGoal === 'retreat') {
-      this.setBack(input, facing);
-    } else if (this.moveGoal === 'crouch') {
-      input.down = true;
+    // Apply micro locomotion goal — commit idle once threshold is reached so walk/idle never chatters
+    if (this.moveGoal === 'approach' && this.tactic !== 'pressure' && dist <= prefMin - 15) {
+      this.moveGoal = 'idle';
+      this.moveGoalTimer = Math.max(this.moveGoalTimer, 18);
     }
+    if (this.moveGoal === 'retreat' && corneredBack) {
+      this.moveGoal = 'idle';
+      this.moveGoalTimer = Math.max(this.moveGoalTimer, 18);
+    }
+    this.applyLocomotion(input, this.moveGoal, facing, dist, corneredBack, self.canAct());
 
     return input;
   }
 
-  private chooseNextTactic(dist: number, prefMin: number, prefMax: number, self: Fighter): void {
+  private applyLocomotion(
+    input: PlayerInputState,
+    desired: MoveGoal,
+    facing: 1 | -1,
+    dist: number,
+    corneredBack: boolean,
+    canAct: boolean
+  ): void {
+    let goal = desired;
+    if (goal === 'retreat' && corneredBack) {
+      goal = 'idle';
+    }
+    if (goal === 'approach' && dist < 120) {
+      goal = 'idle';
+    }
+
+    if (canAct) {
+      if (goal !== this.lastLoco) {
+        const lastForcedStop =
+          (this.lastLoco === 'retreat' && corneredBack) ||
+          (this.lastLoco === 'approach' && dist < 120);
+        if (this.locoHoldFrames > 0 && !lastForcedStop) {
+          goal = this.lastLoco;
+        } else {
+          this.lastLoco = goal;
+          this.locoHoldFrames = 10;
+        }
+      }
+    }
+
+    if (goal === 'approach') {
+      this.setForward(input, facing);
+    } else if (goal === 'retreat') {
+      this.setBack(input, facing);
+    } else if (goal === 'crouch') {
+      input.down = true;
+    }
+  }
+
+  private chooseNextTactic(
+    dist: number,
+    prefMin: number,
+    prefMax: number,
+    self: Fighter,
+    corneredBack: boolean
+  ): void {
     const r = Math.random();
     const { zoningBias, rushdownBias } = self.profile.aiProfile;
     if (dist < prefMin - 40) {
-      const disProb = rushdownBias > 0.65 ? 0.34 : 0.55;
+      const disProb = corneredBack ? 0 : rushdownBias > 0.65 ? 0.34 : 0.55;
       this.tactic = r < disProb ? 'disengage' : r < 0.75 ? 'footsies' : 'pressure';
       this.tacticTimer = 34 + Math.floor(Math.random() * 24);
     } else if (dist > prefMax + 100) {
@@ -422,23 +559,33 @@ export class AIController {
         this.tactic = 'pressure';
         this.tacticTimer = 36 + Math.floor(Math.random() * 20);
       } else {
-        this.tactic = 'disengage';
+        this.tactic = corneredBack ? 'footsies' : 'disengage';
         this.tacticTimer = 32 + Math.floor(Math.random() * 18);
       }
     }
   }
 
-  private pickMicroMoveGoal(dist: number, prefMin: number, prefMax: number): void {
+  private pickMicroMoveGoal(dist: number, prefMin: number, prefMax: number, corneredBack: boolean): void {
     const r = Math.random();
     if (dist < prefMin - 30) {
-      this.moveGoal = r < 0.65 ? 'retreat' : r < 0.90 ? 'idle' : 'crouch';
+      if (corneredBack) {
+        this.moveGoal = r < 0.72 ? 'idle' : 'crouch';
+      } else {
+        this.moveGoal = r < 0.65 ? 'retreat' : r < 0.90 ? 'idle' : 'crouch';
+      }
     } else if (dist > prefMax + 40) {
       this.moveGoal = r < 0.68 ? 'approach' : 'idle';
     } else {
-      if (r < 0.34) this.moveGoal = 'idle';
-      else if (r < 0.62) this.moveGoal = 'retreat';
-      else if (r < 0.86) this.moveGoal = 'approach';
-      else this.moveGoal = 'crouch';
+      const allowApproach = dist > prefMin + 25 || (this.tactic === 'pressure' && dist > 165);
+      if (r < 0.34) {
+        this.moveGoal = 'idle';
+      } else if (r < 0.62) {
+        this.moveGoal = corneredBack ? 'idle' : 'retreat';
+      } else if (r < 0.86) {
+        this.moveGoal = allowApproach ? 'approach' : 'idle';
+      } else {
+        this.moveGoal = 'crouch';
+      }
     }
   }
 

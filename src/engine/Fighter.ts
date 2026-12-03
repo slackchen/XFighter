@@ -589,7 +589,9 @@ export class Fighter {
       this.isGrounded &&
       (this.state === 'idle' || this.state === 'walk' || this.state === 'crouch' || this.state === 'land')
     ) {
-      this.facing = opponentX >= this.x ? 1 : -1;
+      if (Math.abs(opponentX - this.x) > 4) {
+        this.facing = opponentX > this.x ? 1 : -1;
+      }
     }
 
     // Gatling / Special Canceling while in attack state

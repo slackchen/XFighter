@@ -165,6 +165,13 @@ export class CombatEngine {
     winner.vx = winner.isGrounded ? 0 : winner.vx * 0.25;
   }
 
+  private clearProjectilesWithBurst(): void {
+    for (const p of this.projectiles) {
+      this.vfx.spawnHitSpark(p.x, p.y, p.color, 'light', p.charId);
+    }
+    this.projectiles = [];
+  }
+
   private panForX(wx: number): number {
     return Math.max(-0.8, Math.min(0.8, (wx - this.camera.x) / (LOGICAL_WIDTH * 0.5)));
   }
@@ -223,12 +230,16 @@ export class CombatEngine {
       const kph2 = this.p2.stepPhysics(dt, !slowTick);
       this.handleLocomotionEvents(this.p1, kph1.events);
       this.handleLocomotionEvents(this.p2, kph2.events);
+      if (slowTick) {
+        this.stepProjectiles(dt, true);
+      }
       this.vfx.update(!slowTick, [this.p1, this.p2]);
       this.camera.update(this.p1.x, this.p1.y, this.p2.x, this.p2.y);
 
       if (this.koSlowmoFrames <= 0) {
         this.phase = 'ROUND_END';
         this.phaseFrames = 0;
+        this.clearProjectilesWithBurst();
         const winFighter = this.winnerSlot === 1 ? this.p1 : this.winnerSlot === 2 ? this.p2 : null;
         if (winFighter) {
           this.enterVictoryPose(winFighter);
@@ -250,6 +261,7 @@ export class CombatEngine {
     if (this.phase === 'ROUND_END') {
       this.p1.stepPhysics(dt, false);
       this.p2.stepPhysics(dt, false);
+      this.stepProjectiles(dt, true);
       this.vfx.update(false);
       this.camera.update(this.p1.x, this.p1.y, this.p2.x, this.p2.y);
 
@@ -273,6 +285,7 @@ export class CombatEngine {
     if (this.phase === 'MATCH_OVER') {
       this.p1.stepPhysics(dt, false);
       this.p2.stepPhysics(dt, false);
+      this.stepProjectiles(dt, true);
       this.vfx.update(false);
       this.camera.update(this.p1.x, this.p1.y, this.p2.x, this.p2.y);
       return;
@@ -706,7 +719,7 @@ export class CombatEngine {
     }
   }
 
-  private stepProjectiles(dt: number): void {
+  private stepProjectiles(dt: number, silent = false): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.age++;
@@ -714,17 +727,19 @@ export class CombatEngine {
       if (p.behavior === 'boomerang') {
         p.vx += p.accelX * dt;
       }
-      if (p.behavior === 'pillar' && p.age === p.delayFrames) {
-        this.vfx.spawnGroundImpact(p.x, GROUND_Y, p.color);
-        this.camera.addShake(11, 0, -0.8);
-        this.audio.playSfx(p.kind === 'ice_spire' ? 'ice_shatter' : 'flame_burst', this.panForX(p.x), 0.92);
-      }
-      if (p.behavior === 'trap_orb') {
-        if (p.age === p.delayFrames) {
-          this.audio.playSfx('ice_shatter', this.panForX(p.x), 0.52);
-          this.vfx.spawnHitSpark(p.x, p.y, p.color, 'light', p.charId);
-        } else if (p.age === p.maxAge - 1) {
-          this.vfx.spawnHitSpark(p.x, p.y, p.color, 'medium', p.charId);
+      if (!silent) {
+        if (p.behavior === 'pillar' && p.age === p.delayFrames) {
+          this.vfx.spawnGroundImpact(p.x, GROUND_Y, p.color);
+          this.camera.addShake(11, 0, -0.8);
+          this.audio.playSfx(p.kind === 'ice_spire' ? 'ice_shatter' : 'flame_burst', this.panForX(p.x), 0.92);
+        }
+        if (p.behavior === 'trap_orb') {
+          if (p.age === p.delayFrames) {
+            this.audio.playSfx('ice_shatter', this.panForX(p.x), 0.52);
+            this.vfx.spawnHitSpark(p.x, p.y, p.color, 'light', p.charId);
+          } else if (p.age === p.maxAge - 1) {
+            this.vfx.spawnHitSpark(p.x, p.y, p.color, 'medium', p.charId);
+          }
         }
       }
       if (!(p.behavior === 'sky_drop' && p.age < p.delayFrames)) {
@@ -732,9 +747,11 @@ export class CombatEngine {
         p.y += p.vy * dt;
       }
       if (p.behavior === 'sky_drop' && p.y >= GROUND_Y - 24) {
-        this.vfx.spawnGroundBurst(p.x, GROUND_Y, 155, p.color);
-        this.audio.playSfx('holy_chime', this.panForX(p.x), 0.78);
-        this.camera.addShake(8, 0, -0.6);
+        if (!silent) {
+          this.vfx.spawnGroundBurst(p.x, GROUND_Y, 155, p.color);
+          this.audio.playSfx('holy_chime', this.panForX(p.x), 0.78);
+          this.camera.addShake(8, 0, -0.6);
+        }
         p.hitsRemaining = 0;
       }
       if (
@@ -748,22 +765,24 @@ export class CombatEngine {
       }
     }
 
-    // Projectile-vs-Projectile Clash!
-    for (let i = 0; i < this.projectiles.length; i++) {
-      for (let j = i + 1; j < this.projectiles.length; j++) {
-        const a = this.projectiles[i];
-        const b = this.projectiles[j];
-        if (a.ownerSlot === b.ownerSlot || a.hitsRemaining <= 0 || b.hitsRemaining <= 0) continue;
-        const boxA: Box = { x: a.x - a.width * 0.5, y: a.y - a.height * 0.5, w: a.width, h: a.height };
-        const boxB: Box = { x: b.x - b.width * 0.5, y: b.y - b.height * 0.5, w: b.width, h: b.height };
-        if (boxesOverlap(boxA, boxB)) {
-          a.hitsRemaining = 0;
-          b.hitsRemaining = 0;
-          const mx = (a.x + b.x) * 0.5;
-          const my = (a.y + b.y) * 0.5;
-          this.vfx.spawnHitSpark(mx, my, '#ffffff', 'heavy', a.charId);
-          this.audio.playSfx('guard_block', this.panForX(mx), 0.9);
-          this.camera.addShake(10, 0, 0);
+    if (!silent) {
+      // Projectile-vs-Projectile Clash!
+      for (let i = 0; i < this.projectiles.length; i++) {
+        for (let j = i + 1; j < this.projectiles.length; j++) {
+          const a = this.projectiles[i];
+          const b = this.projectiles[j];
+          if (a.ownerSlot === b.ownerSlot || a.hitsRemaining <= 0 || b.hitsRemaining <= 0) continue;
+          const boxA: Box = { x: a.x - a.width * 0.5, y: a.y - a.height * 0.5, w: a.width, h: a.height };
+          const boxB: Box = { x: b.x - b.width * 0.5, y: b.y - b.height * 0.5, w: b.width, h: b.height };
+          if (boxesOverlap(boxA, boxB)) {
+            a.hitsRemaining = 0;
+            b.hitsRemaining = 0;
+            const mx = (a.x + b.x) * 0.5;
+            const my = (a.y + b.y) * 0.5;
+            this.vfx.spawnHitSpark(mx, my, '#ffffff', 'heavy', a.charId);
+            this.audio.playSfx('guard_block', this.panForX(mx), 0.9);
+            this.camera.addShake(10, 0, 0);
+          }
         }
       }
     }
@@ -953,6 +972,9 @@ export class CombatEngine {
         const scale = Math.max(0.35, 1 - (defender.receivedComboCount - 1) * 0.08);
         const dmg = Math.max(8, Math.round(p.damage * scale));
         defender.hp = Math.max(0, defender.hp - dmg);
+        if (this.config.mode !== 'training' && defender.hp <= 0) {
+          p.hitsRemaining = 0;
+        }
         defender.receivedComboDamage += dmg;
         attacker.comboCount = defender.receivedComboCount;
         attacker.comboDamage = defender.receivedComboDamage;
@@ -984,9 +1006,11 @@ export class CombatEngine {
         this.audio.playSfx('hit_heavy', this.panForX(p.x), 0.95);
       }
     }
+    this.projectiles = this.projectiles.filter((p) => p.hitsRemaining > 0);
   }
 
   private triggerKO(): void {
+    this.projectiles = this.projectiles.filter((p) => p.hitsRemaining > 0);
     this.phase = 'KO_SLOWMO';
     this.phaseFrames = 0;
     this.koSlowmoFrames = 72;
@@ -1036,6 +1060,7 @@ export class CombatEngine {
   private endRoundByTimeout(): void {
     this.phase = 'ROUND_END';
     this.phaseFrames = 0;
+    this.clearProjectilesWithBurst();
     this.announceText = 'TIME OVER';
     const pct1 = this.p1.hp / this.p1.maxHp;
     const pct2 = this.p2.hp / this.p2.maxHp;
