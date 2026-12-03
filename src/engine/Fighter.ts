@@ -505,8 +505,8 @@ export class Fighter {
 
     if (this.state === 'hitstun') {
       if (!this.isGrounded) {
-        if (this.vy < -280) return 'hurt_air_up';
-        if (this.vy > 280) return 'hurt_air_down';
+        if (this.vy < -220) return 'hurt_air_up';
+        if (this.vy > 220) return 'hurt_air_down';
         return 'hurt_air';
       }
       const t = this.hitstunElapsed / Math.max(1, this.hitstunTotal);
@@ -523,8 +523,9 @@ export class Fighter {
     if (this.state === 'knockdown' || this.state === 'ko') {
       if (this.knockdownSlamFrames > 0) return 'knockdown_slam';
       if (!this.isGrounded) {
-        if (this.vy < -260) return 'hurt_air_up';
-        if (this.vy > 260) return 'hurt_air_down';
+        if (this.knockdownBounced) return 'knockdown_ground';
+        if (this.vy < -220) return 'hurt_air_up';
+        if (this.vy > 220) return 'hurt_air_down';
         return 'hurt_air';
       }
       return 'knockdown_ground';
@@ -758,10 +759,14 @@ export class Fighter {
     // Keep subtle rotation ONLY for airborne tumble; zero out immediately when lying flat!
     let targetRot = 0;
     if (!this.isGrounded && (this.state === 'hitstun' || this.state === 'knockdown' || this.state === 'ko')) {
-      targetRot = Math.max(-0.18, Math.min(0.22, this.vy / 2800));
+      if (this.knockdownBounced) {
+        targetRot = Math.max(-0.14, Math.min(0.08, this.vy / 2600));
+      } else {
+        targetRot = -Math.max(-0.08, Math.min(0.14, this.vy / 4200));
+      }
     }
     if (this.isGrounded && (this.state === 'knockdown' || this.state === 'ko')) {
-      this.visualRotation *= 0.4;
+      this.visualRotation *= 0.25;
       if (Math.abs(this.visualRotation) < 0.01) this.visualRotation = 0;
     } else {
       this.visualRotation += (targetRot - this.visualRotation) * 0.25;
@@ -1031,9 +1036,11 @@ export class Fighter {
             // Dramatic anime ground bounce with compressed slam frame, impact cracks & shockwave!
             this.knockdownBounced = true;
             if (this.state === 'hitstun') this.state = 'knockdown';
-            this.knockdownSlamFrames = 3;
-            this.vy = -Math.min(480, impactVy * 0.42);
-            this.vx *= 0.58;
+            this.knockdownSlamFrames = 2;
+            this.vy = -Math.min(360, impactVy * 0.32);
+            this.vx *= 0.62;
+            this.squashX = 1.08;
+            this.squashY = 0.88;
             this.y = GROUND_Y - 2;
             events.sound = 'knockdown';
             events.soundGain = 0.9;
@@ -1041,9 +1048,11 @@ export class Fighter {
             return { landed: true, events };
           } else {
             if (this.state === 'hitstun') this.state = 'knockdown';
-            this.knockdownSlamFrames = 5;
+            this.knockdownSlamFrames = 3;
             this.knockdownFrames = 34;
             this.vx *= 0.45;
+            this.squashX = 1.05;
+            this.squashY = 0.93;
             events.sound = 'knockdown';
             events.soundGain = 0.55;
             events.dust = 'land';

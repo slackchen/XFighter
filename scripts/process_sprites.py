@@ -749,7 +749,8 @@ def process_character(char_id: str) -> None:
         if char_id not in ("rin", "lia"):
             pose_scale = uniform_scale
         elif pose_name == "knockdown_real":
-            pose_scale = 550.0 / float(max(120, cell.width))
+            kd_target_w = 650.0 if char_id == "lia" else 630.0
+            pose_scale = kd_target_w / float(max(120, cell.width))
         elif char_id == "rin" and pose_name in rin_target_heights:
             pose_scale = rin_target_heights[pose_name] / float(max(80, cell.height))
         elif char_id == "lia" and pose_name in lia_target_heights:
@@ -779,8 +780,8 @@ def process_character(char_id: str) -> None:
             ys_kd, xs_kd = np.where(arr_kd[..., 3] > 28)
             ax = int(np.median(xs_kd)) if len(xs_kd) else nw // 2
             bw_kd = max(1, int(xs_kd.max()) - int(xs_kd.min())) if len(xs_kd) else nw
-            tmask = (xs_kd >= int(xs_kd.min()) + bw_kd * 0.16) & (xs_kd <= int(xs_kd.min()) + bw_kd * 0.66) if len(xs_kd) else []
-            ay = int(np.percentile(ys_kd[tmask], 76)) if len(xs_kd) and np.any(tmask) else nh - 8
+            tmask = (xs_kd >= int(xs_kd.min()) + bw_kd * 0.14) & (xs_kd <= int(xs_kd.min()) + bw_kd * 0.78) if len(xs_kd) else []
+            ay = min(nh - 4, int(np.percentile(ys_kd[tmask], 95))) if len(xs_kd) and np.any(tmask) else nh - 6
         else:
             ax, ay = compute_foot_anchor(resized)
         meta[pose_name] = {

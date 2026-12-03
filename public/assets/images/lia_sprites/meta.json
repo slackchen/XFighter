@@ -178,10 +178,10 @@
   "knockdown_real": {
     "file": "knockdown_real.png",
     "fileP2": "knockdown_real_p2.png",
-    "width": 550,
-    "height": 234,
-    "anchorX": 240,
-    "anchorY": 146
+    "width": 650,
+    "height": 276,
+    "anchorX": 284,
+    "anchorY": 235
   },
   "victory_real": {
     "file": "victory_real.png",
@@ -858,42 +858,42 @@
   "hurt_air_up": {
     "file": "hurt_air_up.png",
     "fileP2": "hurt_air_up_p2.png",
-    "width": 474,
-    "height": 628,
-    "anchorX": 293,
-    "anchorY": 589
+    "width": 495,
+    "height": 651,
+    "anchorX": 221,
+    "anchorY": 566
   },
   "hurt_air": {
     "file": "hurt_air.png",
     "fileP2": "hurt_air_p2.png",
-    "width": 509,
-    "height": 623,
-    "anchorX": 342,
-    "anchorY": 580
+    "width": 534,
+    "height": 599,
+    "anchorX": 238,
+    "anchorY": 545
   },
   "hurt_air_down": {
     "file": "hurt_air_down.png",
     "fileP2": "hurt_air_down_p2.png",
-    "width": 556,
-    "height": 584,
-    "anchorX": 429,
-    "anchorY": 537
+    "width": 518,
+    "height": 573,
+    "anchorX": 243,
+    "anchorY": 530
   },
   "knockdown_slam": {
     "file": "knockdown_slam.png",
     "fileP2": "knockdown_slam_p2.png",
-    "width": 578,
-    "height": 197,
-    "anchorX": 252,
-    "anchorY": 123
+    "width": 682,
+    "height": 232,
+    "anchorX": 298,
+    "anchorY": 197
   },
   "knockdown_ground": {
     "file": "knockdown_ground.png",
     "fileP2": "knockdown_ground_p2.png",
-    "width": 550,
-    "height": 234,
-    "anchorX": 240,
-    "anchorY": 146
+    "width": 650,
+    "height": 276,
+    "anchorX": 284,
+    "anchorY": 235
   },
   "wakeup_push": {
     "file": "wakeup_push.png",

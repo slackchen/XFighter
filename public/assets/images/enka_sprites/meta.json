@@ -434,26 +434,26 @@
   "hurt_air_up": {
     "file": "hurt_air_up.png",
     "fileP2": "hurt_air_up_p2.png",
-    "width": 390,
-    "height": 551,
-    "anchorX": 236,
-    "anchorY": 466
+    "width": 417,
+    "height": 564,
+    "anchorX": 163,
+    "anchorY": 470
   },
   "hurt_air": {
     "file": "hurt_air.png",
     "fileP2": "hurt_air_p2.png",
-    "width": 448,
-    "height": 550,
-    "anchorX": 308,
-    "anchorY": 446
+    "width": 514,
+    "height": 532,
+    "anchorX": 217,
+    "anchorY": 451
   },
   "hurt_air_down": {
     "file": "hurt_air_down.png",
     "fileP2": "hurt_air_down_p2.png",
-    "width": 546,
-    "height": 506,
-    "anchorX": 447,
-    "anchorY": 387
+    "width": 548,
+    "height": 438,
+    "anchorX": 239,
+    "anchorY": 374
   },
   "knockdown_slam": {
     "file": "knockdown_slam.png",

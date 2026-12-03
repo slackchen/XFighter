@@ -90,23 +90,35 @@ def rotate_air_pose(
     pivot_rel_y: float,
     angle_rad: float,
     hair_dy: float = 0.0,
+    squash_x: float = 1.0,
+    squash_y: float = 1.0,
+    bottom_pad: float | None = None,
 ) -> tuple[Image.Image, int, int]:
-    """Exact rigid rotation around center of mass with zero scaling artifacts."""
+    """Rotate air pose around center of mass; optionally keep X centered and bottom near f.y."""
+    if abs(squash_x - 1.0) > 1e-3 or abs(squash_y - 1.0) > 1e-3:
+        nw = max(1, int(round(im.width * squash_x)))
+        nh = max(1, int(round(im.height * squash_y)))
+        work_im = im.resize((nw, nh), resample=Image.Resampling.BICUBIC)
+        sax = int(round(anchor_x * squash_x))
+        say = int(round(anchor_y * squash_y))
+    else:
+        work_im = im
+        sax = anchor_x
+        say = anchor_y
+
     # Add subtle trailing hair wave before exact rigid rotation
-    pad_arr, px, py = pad_sprite(im, pad_x=40, pad_top=40, pad_bot=40)
+    pad_arr, px, py = pad_sprite(work_im, pad_x=40, pad_top=40, pad_bot=40)
     h, w, _ = pad_arr.shape
     Y, X = np.mgrid[0:h, 0:w].astype(np.float32)
-    ax_c = anchor_x + px
+    ax_c = sax + px
     if abs(hair_dy) > 0.1:
         w_trail = 1.0 - smoothstep(ax_c - 90.0, ax_c + 10.0, X)
         pad_arr = warp_rgba(pad_arr, np.zeros_like(X), hair_dy * w_trail)
 
     # Embed inside centered canvas around pivot so Image.rotate preserves exact anchor offset
     src_im = Image.fromarray(pad_arr, mode="RGBA")
-    # Pivot inside src_im
-    piv_x = anchor_x + px
-    piv_y = anchor_y + py + pivot_rel_y
-    # Pad symmetrically around pivot so rotation center == pivot
+    piv_x = sax + px
+    piv_y = say + py + pivot_rel_y
     rad = max(piv_x, src_im.width - piv_x, piv_y, src_im.height - piv_y) + 32
     sq = Image.new("RGBA", (int(rad * 2), int(rad * 2)), (0, 0, 0, 0))
     sq.paste(src_im, (int(rad - piv_x), int(rad - piv_y)), src_im)
@@ -115,12 +127,23 @@ def rotate_air_pose(
     deg = -math.degrees(angle_rad)
     rot_sq = sq.rotate(deg, resample=Image.Resampling.BICUBIC, expand=False)
     rot_arr = np.array(rot_sq)
-    # Foot anchor rotated around center (rad, rad)
-    ca, sa = math.cos(angle_rad), math.sin(angle_rad)
-    foot_dx = (anchor_x + px) - piv_x
-    foot_dy = (anchor_y + py) - piv_y
-    rot_ax = rad + foot_dx * ca - foot_dy * sa
-    rot_ay = rad + foot_dx * sa + foot_dy * ca
+    if bottom_pad is not None:
+        ys_r, xs_r = np.where(rot_arr[..., 3] > 28)
+        if len(xs_r) > 0:
+            rot_ax = float(np.median(xs_r))
+            bw_r = max(1, int(xs_r.max()) - int(xs_r.min()))
+            core_mask = (xs_r >= int(xs_r.min()) + bw_r * 0.14) & (xs_r <= int(xs_r.min()) + bw_r * 0.86)
+            base_y = float(np.percentile(ys_r[core_mask], 96)) if np.any(core_mask) else float(ys_r.max())
+            rot_ay = min(float(ys_r.max()) - 2.0, base_y - float(bottom_pad))
+        else:
+            rot_ax = float(rad)
+            rot_ay = float(rad)
+    else:
+        ca, sa = math.cos(angle_rad), math.sin(angle_rad)
+        foot_dx = (sax + px) - piv_x
+        foot_dy = (say + py) - piv_y
+        rot_ax = rad + foot_dx * ca - foot_dy * sa
+        rot_ay = rad + foot_dx * sa + foot_dy * ca
     return crop_and_anchor(rot_arr, rot_ax, rot_ay, grounded=False)
 
 
@@ -457,9 +480,9 @@ def generate_character_combat(char_id: str) -> None:
             poses["hurt_light"] = variant(hurt_src, angle_deg=2.5, squash_x=1.01, squash_y=0.97, shift_x=6.0)
             poses["hurt_reel_2"] = variant(hurt_src, angle_deg=1.5, squash_x=1.01, squash_y=0.98, shift_x=4.0)
             poses["hurt_recover"] = variant(guard_im_pair := (guard_im, gu_ax, gu_ay), angle_deg=3.0, squash_x=1.01, squash_y=0.98, shift_x=3.0)
-            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.28, hair_dy=24.0)
-            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.45, hair_dy=18.0)
-            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.78, hair_dy=-14.0)
+            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.42, hair_dy=28.0, squash_x=0.97, squash_y=1.04, bottom_pad=14)
+            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.84, hair_dy=16.0, squash_x=1.01, squash_y=0.99, bottom_pad=10)
+            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -1.26, hair_dy=-26.0, squash_x=1.03, squash_y=0.96, bottom_pad=6)
         else:
             poses["hurt_snap"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=18.0)
             poses["hurt_heavy"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-50.0, shift_x=14.0)
@@ -467,9 +490,9 @@ def generate_character_combat(char_id: str) -> None:
             poses["hurt_light"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=10.0)
             poses["hurt_reel_2"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-50.0, shift_x=7.0)
             poses["hurt_recover"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-50.0, shift_x=3.0)
-            poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.34, hair_dy=28.0)
-            poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.52, hair_dy=22.0)
-            poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.88, hair_dy=-18.0)
+            poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.42, hair_dy=28.0, squash_x=0.97, squash_y=1.04, bottom_pad=14)
+            poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.84, hair_dy=16.0, squash_x=1.01, squash_y=0.99, bottom_pad=10)
+            poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -1.26, hair_dy=-26.0, squash_x=1.03, squash_y=0.96, bottom_pad=6)
 
         if "knockdown_real" in meta:
             kd_im, kd_ax, kd_ay = load("knockdown_real")
@@ -603,9 +626,9 @@ def generate_character_combat(char_id: str) -> None:
             poses["hurt_light"] = variant(hurt_src, angle_deg=2.5, squash_x=1.01, squash_y=0.97, shift_x=6.0)
             poses["hurt_reel_2"] = variant(hurt_src, angle_deg=1.5, squash_x=1.01, squash_y=0.98, shift_x=4.0)
             poses["hurt_recover"] = variant((stance_im, st_ax, st_ay), angle_deg=2.8, squash_x=1.01, squash_y=0.98, shift_x=3.0)
-            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.28, hair_dy=24.0)
-            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.45, hair_dy=18.0)
-            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.78, hair_dy=-14.0)
+            poses["hurt_air_up"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.42, hair_dy=28.0, squash_x=0.97, squash_y=1.04, bottom_pad=14)
+            poses["hurt_air"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -0.84, hair_dy=16.0, squash_x=1.01, squash_y=0.99, bottom_pad=10)
+            poses["hurt_air_down"] = rotate_air_pose(hurt_src[0], hurt_src[1], hurt_src[2], -230, -1.26, hair_dy=-26.0, squash_x=1.03, squash_y=0.96, bottom_pad=6)
         else:
             poses["hurt_snap"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=13.5, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=18.0)
             poses["hurt_heavy"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=10.5, squash_x=1.04, squash_y=0.93, rear_pivot_dx=-42.0, shift_x=14.0)
@@ -613,9 +636,9 @@ def generate_character_combat(char_id: str) -> None:
             poses["hurt_light"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=10.0)
             poses["hurt_reel_2"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-42.0, shift_x=7.0)
             poses["hurt_recover"] = build_grounded_recoil(stance_im, st_ax, st_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-42.0, shift_x=3.0)
-            poses["hurt_air_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.34, hair_dy=28.0)
-            poses["hurt_air"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.52, hair_dy=24.0)
-            poses["hurt_air_down"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.88, hair_dy=-18.0)
+            poses["hurt_air_up"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.42, hair_dy=28.0, squash_x=0.97, squash_y=1.04, bottom_pad=14)
+            poses["hurt_air"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -0.84, hair_dy=16.0, squash_x=1.01, squash_y=0.99, bottom_pad=10)
+            poses["hurt_air_down"] = rotate_air_pose(aerial_im, ae_ax, ae_ay, -230, -1.26, hair_dy=-26.0, squash_x=1.03, squash_y=0.96, bottom_pad=6)
 
         if "knockdown_real" in meta:
             kd_im, kd_ax, kd_ay = load("knockdown_real")
@@ -704,9 +727,9 @@ def generate_character_combat(char_id: str) -> None:
         poses["hurt_light"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=8.5, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-46.0, shift_x=10.0)
         poses["hurt_reel_2"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=6.0, squash_x=1.02, squash_y=0.96, rear_pivot_dx=-46.0, shift_x=7.0)
         poses["hurt_recover"] = build_grounded_recoil(guard_im, gu_ax, gu_ay, angle_deg=2.8, squash_x=1.01, squash_y=0.98, rear_pivot_dx=-46.0, shift_x=3.0)
-        poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.34, hair_dy=28.0)
-        poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.52, hair_dy=22.0)
-        poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.88, hair_dy=-18.0)
+        poses["hurt_air_up"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.42, hair_dy=28.0, squash_x=0.97, squash_y=1.04, bottom_pad=14)
+        poses["hurt_air"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -0.84, hair_dy=16.0, squash_x=1.01, squash_y=0.99, bottom_pad=10)
+        poses["hurt_air_down"] = rotate_air_pose(guard_im, gu_ax, gu_ay, -230, -1.26, hair_dy=-26.0, squash_x=1.03, squash_y=0.96, bottom_pad=6)
         poses["knockdown_slam"] = build_knockdown_slam(heroic_im, he_ax, he_ay, he_l[0], converge_legs=True, x_split=he_l[3], y_foot=he_l[2], rot_deg=93.5)
         poses["knockdown_ground"] = build_knockdown_ground(heroic_im, he_ax, he_ay, he_l[0], converge_legs=True, x_split=he_l[3], y_foot=he_l[2], rot_deg=91.5)
         poses["wakeup_rise"] = drop_and_lean_grounded(
@@ -758,7 +781,7 @@ def generate_character_combat(char_id: str) -> None:
             "atk_5l_prep", "atk_5l", "atk_5m_prep", "atk_5m", "atk_5h_prep", "atk_5h",
             "atk_2l_prep", "atk_2l", "atk_2m_smear", "atk_2m", "atk_2h_prep", "atk_2h",
             "atk_jl", "atk_jm", "atk_jh_prep", "atk_jh", "atk_sp1", "atk_sp2_0", "atk_sp2_1", "atk_sp3_prep", "atk_sp3",
-            "hurt_snap", "knockdown_ground", "wakeup_push", "wakeup_rise", "victory_real",
+            "hurt_snap", "hurt_air_up", "hurt_air", "hurt_air_down", "knockdown_slam", "knockdown_ground", "wakeup_push", "wakeup_rise", "victory_real",
         ]
         all_keys = [k for k in grid_keys if k in meta]
         cols = 7
