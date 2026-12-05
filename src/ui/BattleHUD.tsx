@@ -1,9 +1,10 @@
 import { BookOpen, Flame, Pause, RotateCcw, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import { CHARACTERS } from '../engine/CharacterData';
 import { MAX_TENSION, ROUNDS_TO_WIN } from '../engine/constants';
 import type { CombatHudSnapshot, GameMode } from '../engine/types';
+import { useGamepadNav, useGamepadStatus } from './useGamepad';
 
 interface BattleHUDProps {
   hud: CombatHudSnapshot;
@@ -15,7 +16,7 @@ interface BattleHUDProps {
   onReturnTitle: () => void;
 }
 
-export function BattleHUD({
+export const BattleHUD = memo(function BattleHUD({
   hud,
   mode,
   isPaused = false,
@@ -25,6 +26,7 @@ export function BattleHUD({
   onReturnTitle,
 }: BattleHUDProps) {
   const [victoryIdx, setVictoryIdx] = useState(0);
+  const gpStatus = useGamepadStatus();
 
   useEffect(() => {
     if (hud.phase === 'MATCH_OVER') {
@@ -59,6 +61,28 @@ export function BattleHUD({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hud.phase, isPaused, victoryIdx, onRematch, onReturnSelect, onReturnTitle]);
+
+  useGamepadNav(
+    (ev) => {
+      const actions = [onRematch, onReturnSelect, onReturnTitle];
+      if (ev.action === 'left' || ev.action === 'up') {
+        setVictoryIdx((i) => (i + 2) % 3);
+        audioManager.playSfx('ui_move', 0, 0.8);
+        return true;
+      }
+      if (ev.action === 'right' || ev.action === 'down') {
+        setVictoryIdx((i) => (i + 1) % 3);
+        audioManager.playSfx('ui_move', 0, 0.8);
+        return true;
+      }
+      if ((ev.action === 'confirm' || ev.action === 'start') && !ev.repeat) {
+        audioManager.playSfx('ui_confirm', 0, 0.9);
+        actions[victoryIdx]?.();
+        return true;
+      }
+    },
+    hud.phase === 'MATCH_OVER' && !isPaused
+  );
   const p1Prof = CHARACTERS[hud.p1.charId];
   const p2Prof = CHARACTERS[hud.p2.charId];
   const p1Col = hud.p1.palette === 2 ? p1Prof.p2AccentColor : p1Prof.accentColor;
@@ -82,7 +106,7 @@ export function BattleHUD({
       : hud.superCutin.slot === 1);
 
   return (
-    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20 }}>
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20, contain: 'layout style paint' }}>
       {/* Top Health Bars & Timer */}
       <div
         style={{
@@ -167,7 +191,9 @@ export function BattleHUD({
                   right: 0,
                   top: 0,
                   bottom: 0,
-                  width: `${p1TrailPct}%`,
+                  width: '100%',
+                  transformOrigin: 'right center',
+                  transform: `scaleX(${p1TrailPct / 100})`,
                   background: '#ef4444',
                 }}
               />
@@ -178,7 +204,9 @@ export function BattleHUD({
                   right: 0,
                   top: 0,
                   bottom: 0,
-                  width: `${p1HpPct}%`,
+                  width: '100%',
+                  transformOrigin: 'right center',
+                  transform: `scaleX(${p1HpPct / 100})`,
                   background:
                     p1HpPct < 26
                       ? 'linear-gradient(90deg, #ff1e56, #ff8a3d)'
@@ -298,7 +326,9 @@ export function BattleHUD({
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  width: `${p2TrailPct}%`,
+                  width: '100%',
+                  transformOrigin: 'left center',
+                  transform: `scaleX(${p2TrailPct / 100})`,
                   background: '#ef4444',
                 }}
               />
@@ -308,7 +338,9 @@ export function BattleHUD({
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  width: `${p2HpPct}%`,
+                  width: '100%',
+                  transformOrigin: 'left center',
+                  transform: `scaleX(${p2HpPct / 100})`,
                   background:
                     p2HpPct < 26
                       ? 'linear-gradient(270deg, #ff1e56, #ff8a3d)'
@@ -663,7 +695,7 @@ export function BattleHUD({
             </button>
           </div>
           <div style={{ fontSize: '0.7cqw', fontFamily: 'var(--font-tech)', color: '#cbd5e1', letterSpacing: '0.12em' }}>
-            A / D 或 ← / → 选择项目 · J / Enter 确认
+            A/D / ←/→ / 手柄 选择 · J / Enter / 手柄 A 确认
           </div>
         </div>
       )}
@@ -701,8 +733,10 @@ export function BattleHUD({
           >
             <div
               style={{
-                width: `${p1TenPct}%`,
+                width: '100%',
                 height: '100%',
+                transformOrigin: 'left center',
+                transform: `scaleX(${p1TenPct / 100})`,
                 backgroundImage:
                   p1TenPct >= 100
                     ? `linear-gradient(90deg, ${p1Col}, #ffd466, #ffffff, ${p1Col})`
@@ -730,7 +764,11 @@ export function BattleHUD({
           }}
         >
           <Flame size={12} color="#ffd466" />
-          <span>WASD · J轻 K中 L重 · U/方向+U必杀 · I奥义 · O冲刺</span>
+          <span>
+            {gpStatus.count > 0
+              ? '手柄: 摇杆/十字键 · X轻 Y中 B重 A必杀 · RB/RT奥义 · LB/LT冲刺 · START菜单'
+              : 'WASD · J轻 K中 L重 · U/方向+U必杀 · I奥义 · O冲刺'}
+          </span>
           <button
             type="button"
             onClick={onOpenPause}
@@ -773,8 +811,10 @@ export function BattleHUD({
           >
             <div
               style={{
-                width: `${p2TenPct}%`,
+                width: '100%',
                 height: '100%',
+                transformOrigin: 'right center',
+                transform: `scaleX(${p2TenPct / 100})`,
                 backgroundImage:
                   p2TenPct >= 100
                     ? `linear-gradient(270deg, ${p2Col}, #ffd466, #ffffff, ${p2Col})`
@@ -788,4 +828,4 @@ export function BattleHUD({
       </div>
     </div>
   );
-}
+});

@@ -12,11 +12,18 @@ interface SpriteMetaEntry {
   anchorY: number;
 }
 
+type SpriteSource = ImageBitmap | HTMLImageElement;
+
 type CharacterSpriteSet = {
   meta: Record<string, SpriteMetaEntry>;
-  p1: Record<string, HTMLImageElement>;
-  p2: Record<string, HTMLImageElement>;
-  ready: boolean;
+  p1: Record<string, SpriteSource>;
+  p2: Record<string, SpriteSource>;
+  metaPromise: Promise<Record<string, SpriteMetaEntry>> | null;
+  p1Promise: Promise<void> | null;
+  p2Promise: Promise<void> | null;
+  cutinPromise: Promise<void> | null;
+  p1Ready: boolean;
+  p2Ready: boolean;
 };
 
 export interface FighterRenderSlot {
@@ -24,29 +31,167 @@ export interface FighterRenderSlot {
   palette: PaletteSlot;
 }
 
-export class FighterRenderer {
-  private sets: Record<CharacterId, CharacterSpriteSet> = {
-    rin: { meta: {}, p1: {}, p2: {}, ready: false },
-    lia: { meta: {}, p1: {}, p2: {}, ready: false },
-    enka: { meta: {}, p1: {}, p2: {}, ready: false },
-    kirisame: { meta: {}, p1: {}, p2: {}, ready: false },
-    shione: { meta: {}, p1: {}, p2: {}, ready: false },
-    serena: { meta: {}, p1: {}, p2: {}, ready: false },
+const MAX_TINTED_CACHE_SIZE = 96;
+
+const sharedSets: Record<CharacterId, CharacterSpriteSet> = {
+  rin: createEmptySet(),
+  lia: createEmptySet(),
+  enka: createEmptySet(),
+  kirisame: createEmptySet(),
+  shione: createEmptySet(),
+  serena: createEmptySet(),
+};
+
+const tintedCache = new Map<string, HTMLCanvasElement>();
+
+function createEmptySet(): CharacterSpriteSet {
+  return {
+    meta: {},
+    p1: {},
+    p2: {},
+    metaPromise: null,
+    p1Promise: null,
+    p2Promise: null,
+    cutinPromise: null,
+    p1Ready: false,
+    p2Ready: false,
   };
-  private requiredChars: CharacterId[];
-  private flashCanvas: HTMLCanvasElement;
-  private flashCtx: CanvasRenderingContext2D;
+}
+
+function isSpriteReady(src: SpriteSource | undefined): src is SpriteSource {
+  if (!src) return false;
+  if (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) {
+    return src.complete && src.naturalWidth > 0;
+  }
+  return src.width > 0 && src.height > 0;
+}
+
+function loadDecodedImage(src: string): Promise<SpriteSource | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = async () => {
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bmp = await createImageBitmap(img);
+          resolve(bmp);
+          return;
+        } catch {
+          // Fallback to HTMLImageElement
+        }
+      }
+      resolve(img);
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function loadCharacterMeta(charId: CharacterId): Promise<Record<string, SpriteMetaEntry>> {
+  const set = sharedSets[charId];
+  if (set.metaPromise) return set.metaPromise;
+  const base = `/assets/images/${charId}_sprites`;
+  set.metaPromise = fetch(`${base}/meta.json`)
+    .then((res) => res.json() as Promise<Record<string, SpriteMetaEntry>>)
+    .then((meta) => {
+      set.meta = meta;
+      return meta;
+    })
+    .catch(() => set.meta);
+  return set.metaPromise;
+}
+
+function loadCharacterSprites(charId: CharacterId, needP1 = true, needP2 = true): Promise<void> {
+  const set = sharedSets[charId];
+  const base = `/assets/images/${charId}_sprites`;
+  const jobs: Promise<void>[] = [];
+
+  if (!set.cutinPromise) {
+    set.cutinPromise = loadDecodedImage(`/assets/images/${charId}_cutin.png`).then(() => undefined);
+  }
+  jobs.push(set.cutinPromise);
+
+  if (needP1) {
+    if (!set.p1Promise) {
+      set.p1Promise = loadCharacterMeta(charId).then(async (meta) => {
+        await Promise.all(
+          Object.entries(meta).map(async ([pose, entry]) => {
+            const src = await loadDecodedImage(`${base}/${entry.file}`);
+            if (src) set.p1[pose] = src;
+          })
+        );
+        set.p1Ready = true;
+      });
+    }
+    jobs.push(set.p1Promise);
+  }
+
+  if (needP2) {
+    if (!set.p2Promise) {
+      set.p2Promise = loadCharacterMeta(charId).then(async (meta) => {
+        await Promise.all(
+          Object.entries(meta).map(async ([pose, entry]) => {
+            const src = await loadDecodedImage(`${base}/${entry.fileP2}`);
+            if (src) set.p2[pose] = src;
+          })
+        );
+        set.p2Ready = true;
+      });
+    }
+    jobs.push(set.p2Promise);
+  }
+
+  return Promise.all(jobs).then(() => undefined);
+}
+
+function getTintedCanvas(
+  charId: CharacterId,
+  palette: PaletteSlot,
+  resolvedPose: string,
+  img: SpriteSource,
+  meta: SpriteMetaEntry,
+  tint: string
+): HTMLCanvasElement | null {
+  const key = `${charId}|${palette}|${resolvedPose}|${tint}`;
+  const cached = tintedCache.get(key);
+  if (cached) {
+    // Refresh LRU position
+    tintedCache.delete(key);
+    tintedCache.set(key, cached);
+    return cached;
+  }
+
+  const tw = Math.max(32, Math.ceil(meta.width * 0.5));
+  const th = Math.max(32, Math.ceil(meta.height * 0.5));
+  const canvas = document.createElement('canvas');
+  canvas.width = tw;
+  canvas.height = th;
+  const tc = canvas.getContext('2d');
+  if (!tc) return null;
+
+  tc.globalCompositeOperation = 'source-over';
+  tc.drawImage(img, 0, 0, tw, th);
+  tc.globalCompositeOperation = 'source-in';
+  tc.fillStyle = tint;
+  tc.fillRect(0, 0, tw, th);
+  tc.globalCompositeOperation = 'source-over';
+
+  if (tintedCache.size >= MAX_TINTED_CACHE_SIZE) {
+    const oldestKey = tintedCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      tintedCache.delete(oldestKey);
+    }
+  }
+  tintedCache.set(key, canvas);
+  return canvas;
+}
+
+export class FighterRenderer {
+  private requiredSlots: { charId: CharacterId; needP1: boolean; needP2: boolean }[] = [];
   private tick = 0;
 
-  constructor(charsToLoad: CharacterId[] = CHARACTER_ORDER, activeSlots?: FighterRenderSlot[]) {
-    this.flashCanvas = document.createElement('canvas');
-    this.flashCanvas.width = 640;
-    this.flashCanvas.height = 680;
-    const c = this.flashCanvas.getContext('2d');
-    if (!c) throw new Error('Unable to create offscreen flash canvas');
-    this.flashCtx = c;
-    this.requiredChars = Array.from(new Set(charsToLoad));
-    for (const cid of this.requiredChars) {
+  static preload(charsToLoad: CharacterId[] = CHARACTER_ORDER, activeSlots?: FighterRenderSlot[]): void {
+    const uniqueChars = Array.from(new Set(charsToLoad));
+    for (const cid of uniqueChars) {
       let needP1 = true;
       let needP2 = true;
       if (activeSlots && activeSlots.length > 0) {
@@ -56,66 +201,47 @@ export class FighterRenderer {
           needP2 = matching.some((s) => s.palette === 2);
         }
       }
-      void this.loadCharacter(cid, needP1, needP2);
+      void loadCharacterSprites(cid, needP1, needP2);
+    }
+  }
+
+  constructor(charsToLoad: CharacterId[] = CHARACTER_ORDER, activeSlots?: FighterRenderSlot[]) {
+    const uniqueChars = Array.from(new Set(charsToLoad));
+    for (const cid of uniqueChars) {
+      let needP1 = true;
+      let needP2 = true;
+      if (activeSlots && activeSlots.length > 0) {
+        const matching = activeSlots.filter((s) => s.charId === cid);
+        if (matching.length > 0) {
+          needP1 = matching.some((s) => s.palette === 1);
+          needP2 = matching.some((s) => s.palette === 2);
+        }
+      }
+      this.requiredSlots.push({ charId: cid, needP1, needP2 });
+      void loadCharacterSprites(cid, needP1, needP2);
     }
   }
 
   get isReady(): boolean {
-    return this.requiredChars.every((cid) => this.sets[cid].ready);
-  }
-
-  private async loadCharacter(charId: CharacterId, needP1 = true, needP2 = true): Promise<void> {
-    try {
-      const base = `/assets/images/${charId}_sprites`;
-      const res = await fetch(`${base}/meta.json`);
-      const meta = (await res.json()) as Record<string, SpriteMetaEntry>;
-      this.sets[charId].meta = meta;
-
-      const jobs: Promise<void>[] = [
-        this.loadImage(`/assets/images/${charId}_cutin.png`).then(() => undefined),
-      ];
-      for (const [pose, entry] of Object.entries(meta)) {
-        if (needP1) {
-          jobs.push(
-            this.loadImage(`${base}/${entry.file}`).then((img) => {
-              this.sets[charId].p1[pose] = img;
-            })
-          );
-        }
-        if (needP2) {
-          jobs.push(
-            this.loadImage(`${base}/${entry.fileP2}`).then((img) => {
-              this.sets[charId].p2[pose] = img;
-            })
-          );
-        }
-      }
-      await Promise.all(jobs);
-      this.sets[charId].ready = true;
-    } catch {
-      // ignore load issues
-    }
-  }
-
-  private loadImage(src: string): Promise<HTMLImageElement> {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(img);
-      img.src = src;
+    return this.requiredSlots.every((req) => {
+      const set = sharedSets[req.charId];
+      return (!req.needP1 || set.p1Ready) && (!req.needP2 || set.p2Ready);
     });
   }
 
   private getSprite(charId: CharacterId, palette: PaletteSlot, pose: SpritePoseKey): {
-    img: HTMLImageElement | undefined;
+    img: SpriteSource | undefined;
     meta: SpriteMetaEntry | undefined;
+    resolvedPose: string;
   } {
-    const set = this.sets[charId];
+    const set = sharedSets[charId];
     const bank = palette === 2 ? set.p2 : set.p1;
     const fallbackPose = 'stance';
-    const img = bank[pose] ?? bank[fallbackPose];
-    const meta = set.meta[pose] ?? set.meta[fallbackPose];
-    return { img, meta };
+    const hasExact = Boolean(bank[pose] && set.meta[pose]);
+    const resolvedPose = hasExact ? pose : fallbackPose;
+    const img = bank[resolvedPose];
+    const meta = set.meta[resolvedPose];
+    return { img, meta, resolvedPose };
   }
 
   updateTick(): void {
@@ -125,7 +251,7 @@ export class FighterRenderer {
   renderReflection(ctx: CanvasRenderingContext2D, f: Fighter): void {
     const pose = f.getActivePose();
     const { img, meta } = this.getSprite(f.charId, f.palette, pose);
-    if (!img || !meta || !img.complete || img.naturalWidth === 0) return;
+    if (!isSpriteReady(img) || !meta) return;
 
     const drawX = f.x + f.hitShakeX + f.facing * f.attackLungeX;
     ctx.save();
@@ -141,12 +267,15 @@ export class FighterRenderer {
   }
 
   renderFighter(ctx: CanvasRenderingContext2D, f: Fighter, showHitboxes = false): void {
-    // 1. Afterimage trails
+    // 1. Afterimage trails (cached half-resolution tinted silhouettes)
     for (const ghost of f.afterimages) {
-      const { img, meta } = this.getSprite(f.charId, f.palette, ghost.pose);
-      if (!img || !meta || !img.complete || img.naturalWidth === 0) continue;
+      const { img, meta, resolvedPose } = this.getSprite(f.charId, f.palette, ghost.pose);
+      if (!isSpriteReady(img) || !meta) continue;
       this.drawTintedGhost(
         ctx,
+        f.charId,
+        f.palette,
+        resolvedPose,
         img,
         meta,
         ghost.x,
@@ -160,22 +289,21 @@ export class FighterRenderer {
       );
     }
 
-    // 2. Main sprite pinned directly at physical foot position f.y (zero floating walkBob!)
+    // 2. Main sprite pinned directly at physical foot position f.y
     const pose = f.getActivePose();
-    const { img, meta } = this.getSprite(f.charId, f.palette, pose);
-    if (!img || !meta || !img.complete || img.naturalWidth === 0) return;
+    const { img, meta, resolvedPose } = this.getSprite(f.charId, f.palette, pose);
+    if (!isSpriteReady(img) || !meta) return;
 
     const drawX = f.x + f.hitShakeX + f.facing * f.attackLungeX;
     const sx = f.squashX;
     const victoryBreath = f.state === 'victory' ? 1 + Math.sin(this.tick * 0.09) * 0.008 : 1;
     const sy = f.squashY * victoryBreath;
+    const blinkAlpha = f.invulnFrames > 0 && f.state === 'wakeup' && Math.floor(this.tick / 2) % 2 === 0 ? 0.65 : 1;
 
     ctx.save();
     ctx.translate(drawX, f.y);
-
-    // Invulnerable wakeup blink / Max Tension overdrive aura
-    if (f.invulnFrames > 0 && f.state === 'wakeup' && Math.floor(this.tick / 2) % 2 === 0) {
-      ctx.globalAlpha = 0.65;
+    if (blinkAlpha < 1) {
+      ctx.globalAlpha = blinkAlpha;
     }
 
     if (f.tension >= MAX_TENSION) {
@@ -202,6 +330,9 @@ export class FighterRenderer {
       const flashAlpha = isInitialImpact ? 0.85 : 0.48 * (f.hitFlashFrames / 3);
       this.drawTintedGhost(
         ctx,
+        f.charId,
+        f.palette,
+        resolvedPose,
         img,
         meta,
         drawX,
@@ -244,7 +375,10 @@ export class FighterRenderer {
 
   private drawTintedGhost(
     ctx: CanvasRenderingContext2D,
-    img: HTMLImageElement,
+    charId: CharacterId,
+    palette: PaletteSlot,
+    resolvedPose: string,
+    img: SpriteSource,
     meta: SpriteMetaEntry,
     x: number,
     y: number,
@@ -255,21 +389,8 @@ export class FighterRenderer {
     tint: string,
     alpha: number
   ): void {
-    const cw = Math.max(meta.width, 64);
-    const ch = Math.max(meta.height, 64);
-    if (this.flashCanvas.width < cw || this.flashCanvas.height < ch) {
-      this.flashCanvas.width = Math.max(this.flashCanvas.width, cw);
-      this.flashCanvas.height = Math.max(this.flashCanvas.height, ch);
-    }
-
-    const fc = this.flashCtx;
-    fc.clearRect(0, 0, cw, ch);
-    fc.globalCompositeOperation = 'source-over';
-    fc.drawImage(img, 0, 0, meta.width, meta.height);
-    fc.globalCompositeOperation = 'source-in';
-    fc.fillStyle = tint;
-    fc.fillRect(0, 0, cw, ch);
-    fc.globalCompositeOperation = 'source-over';
+    const tinted = getTintedCanvas(charId, palette, resolvedPose, img, meta, tint);
+    if (!tinted) return;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
@@ -280,7 +401,7 @@ export class FighterRenderer {
       ctx.rotate(rotation);
       ctx.translate(0, 145);
     }
-    ctx.drawImage(this.flashCanvas, 0, 0, meta.width, meta.height, -meta.anchorX, -meta.anchorY, meta.width, meta.height);
+    ctx.drawImage(tinted, -meta.anchorX, -meta.anchorY, meta.width, meta.height);
     ctx.restore();
   }
 }

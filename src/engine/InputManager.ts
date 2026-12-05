@@ -1,4 +1,5 @@
 import { INPUT_BUFFER_FRAMES } from './constants';
+import { gamepadManager, type CombatGamepadState } from './GamepadManager';
 import type { PlayerInputState } from './types';
 
 interface KeyBindingMap {
@@ -104,40 +105,8 @@ export class InputManager {
     return false;
   }
 
-  private readGamepad(slot: 1 | 2): {
-    left: boolean;
-    right: boolean;
-    up: boolean;
-    down: boolean;
-    light: boolean;
-    medium: boolean;
-    heavy: boolean;
-    special: boolean;
-    superBtn: boolean;
-    dash: boolean;
-  } | null {
-    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pads = navigator.getGamepads();
-    const activePads = Array.from(pads).filter((p): p is Gamepad => Boolean(p && p.connected));
-    const pad = activePads[slot - 1];
-    if (!pad) return null;
-
-    const axX = pad.axes[0] ?? 0;
-    const axY = pad.axes[1] ?? 0;
-    const btn = (idx: number) => Boolean(pad.buttons[idx]?.pressed);
-
-    return {
-      left: axX < -0.35 || btn(14),
-      right: axX > 0.35 || btn(15),
-      up: axY < -0.45 || btn(12),
-      down: axY > 0.45 || btn(13),
-      light: btn(2), // Square / X
-      medium: btn(3), // Triangle / Y
-      heavy: btn(1), // Circle / B
-      special: btn(0), // Cross / A
-      superBtn: btn(5) || btn(7), // RB / RT
-      dash: btn(4) || btn(6), // LB / LT
-    };
+  private readGamepad(slot: 1 | 2): CombatGamepadState | null {
+    return gamepadManager.readCombatGamepad(slot, this.singlePlayerMirrorArrows);
   }
 
   sample(slot: 1 | 2, facing: 1 | -1): PlayerInputState {

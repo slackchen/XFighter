@@ -4,6 +4,7 @@ import { audioManager } from '../engine/AudioManager';
 import { CHARACTER_ORDER, CHARACTERS } from '../engine/CharacterData';
 import { STAGE_ORDER, STAGES } from '../engine/StageData';
 import type { AIDifficulty, CharacterId, MatchConfig, PaletteSlot, StageId } from '../engine/types';
+import { useGamepadNav } from './useGamepad';
 
 interface CharacterSelectProps {
   initialConfig: MatchConfig;
@@ -294,6 +295,165 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  useGamepadNav((ev) => {
+    const isConfirm = ev.action === 'confirm' || ev.action === 'start';
+    const isAlt = ev.action === 'alt' || ev.action === 'tabPrev' || ev.action === 'tabNext';
+
+    if (!isVersus) {
+      if (ev.action === 'cancel' && !ev.repeat) {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        if (selectStep === 'difficulty') {
+          setSelectStep('stage');
+        } else if (selectStep === 'stage') {
+          setP2Locked(false);
+          setSelectStep('p2');
+        } else if (selectStep === 'p2') {
+          setP1Locked(false);
+          setSelectStep('p1');
+        } else {
+          onBack();
+        }
+        return true;
+      }
+
+      if (selectStep === 'p1') {
+        if (ev.action === 'left') {
+          toggleP1Char(stepChar(p1Char, -1));
+        } else if (ev.action === 'right') {
+          toggleP1Char(stepChar(p1Char, 1));
+        } else if (ev.action === 'up' || ev.action === 'down') {
+          toggleP1Char(stepChar(p1Char, 3));
+        } else if (isAlt && !ev.repeat) {
+          setP1Pal((p) => (p === 1 ? 2 : 1));
+          audioManager.playSfx('ui_move', -0.4, 0.8);
+        } else if (isConfirm && !ev.repeat) {
+          audioManager.playSfx('ui_select_lock', -0.4, 0.9);
+          setP1Locked(true);
+          setSelectStep('p2');
+        }
+        return true;
+      }
+
+      if (selectStep === 'p2') {
+        if (ev.action === 'left') {
+          toggleP2Char(stepChar(p2Char, -1));
+        } else if (ev.action === 'right') {
+          toggleP2Char(stepChar(p2Char, 1));
+        } else if (ev.action === 'up' || ev.action === 'down') {
+          toggleP2Char(stepChar(p2Char, 3));
+        } else if (isAlt && !ev.repeat) {
+          setP2Pal((p) => (p === 1 ? 2 : 1));
+          audioManager.playSfx('ui_move', 0.4, 0.8);
+        } else if (isConfirm && !ev.repeat) {
+          audioManager.playSfx('ui_select_lock', 0.4, 0.9);
+          setP2Locked(true);
+          setSelectStep('stage');
+        }
+        return true;
+      }
+
+      if (selectStep === 'stage') {
+        if (ev.action === 'left' || ev.action === 'up') {
+          stepStage(-1);
+        } else if (ev.action === 'right' || ev.action === 'down') {
+          stepStage(1);
+        } else if (isConfirm && !ev.repeat) {
+          if (initialConfig.mode === 'arcade') {
+            audioManager.playSfx('ui_select_lock', 0, 0.9);
+            setSelectStep('difficulty');
+          } else {
+            handleLaunchBattle();
+          }
+        }
+        return true;
+      }
+
+      if (selectStep === 'difficulty') {
+        if (ev.action === 'left' || ev.action === 'up') {
+          stepDifficulty(-1);
+        } else if (ev.action === 'right' || ev.action === 'down') {
+          stepDifficulty(1);
+        } else if (isConfirm && !ev.repeat) {
+          handleLaunchBattle();
+        }
+        return true;
+      }
+      return;
+    }
+
+    // Local 2P Versus mode
+    if (selectStep === 'stage') {
+      if (ev.action === 'cancel' && !ev.repeat) {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        setP1Locked(false);
+        setP2Locked(false);
+        setSelectStep('p1');
+        return true;
+      }
+      if (ev.action === 'left' || ev.action === 'up') {
+        stepStage(-1);
+      } else if (ev.action === 'right' || ev.action === 'down') {
+        stepStage(1);
+      } else if (isConfirm && !ev.repeat) {
+        handleLaunchBattle();
+      }
+      return true;
+    }
+
+    if (ev.slot === 1) {
+      if (!p1Locked) {
+        if (ev.action === 'left') {
+          toggleP1Char(stepChar(p1Char, -1));
+        } else if (ev.action === 'right') {
+          toggleP1Char(stepChar(p1Char, 1));
+        } else if (ev.action === 'up' || ev.action === 'down') {
+          toggleP1Char(stepChar(p1Char, 3));
+        } else if (isAlt && !ev.repeat) {
+          setP1Pal((p) => (p === 1 ? 2 : 1));
+          audioManager.playSfx('ui_move', -0.4, 0.8);
+        } else if (isConfirm && !ev.repeat) {
+          audioManager.playSfx('ui_select_lock', -0.4, 0.9);
+          setP1Locked(true);
+          if (p2Locked) setSelectStep('stage');
+        } else if (ev.action === 'cancel' && !ev.repeat) {
+          audioManager.playSfx('ui_cancel', 0, 0.8);
+          if (p2Locked) {
+            setP2Locked(false);
+          } else {
+            onBack();
+          }
+        }
+      } else if (ev.action === 'cancel' && !ev.repeat) {
+        audioManager.playSfx('ui_cancel', -0.4, 0.8);
+        setP1Locked(false);
+      }
+      return true;
+    }
+
+    if (ev.slot === 2) {
+      if (!p2Locked) {
+        if (ev.action === 'left') {
+          toggleP2Char(stepChar(p2Char, -1));
+        } else if (ev.action === 'right') {
+          toggleP2Char(stepChar(p2Char, 1));
+        } else if (ev.action === 'up' || ev.action === 'down') {
+          toggleP2Char(stepChar(p2Char, 3));
+        } else if (isAlt && !ev.repeat) {
+          setP2Pal((p) => (p === 1 ? 2 : 1));
+          audioManager.playSfx('ui_move', 0.4, 0.8);
+        } else if (isConfirm && !ev.repeat) {
+          audioManager.playSfx('ui_select_lock', 0.4, 0.9);
+          setP2Locked(true);
+          if (p1Locked) setSelectStep('stage');
+        }
+      } else if (ev.action === 'cancel' && !ev.repeat) {
+        audioManager.playSfx('ui_cancel', 0.4, 0.8);
+        setP2Locked(false);
+      }
+      return true;
+    }
+  });
+
   const stepTabs: { id: SelectStep; label: string }[] = isVersus
     ? [
         { id: 'p1', label: '① 1P/2P选人' },
@@ -315,15 +475,15 @@ export function CharacterSelect({ initialConfig, onConfirm, onBack }: CharacterS
   const totalSteps = initialConfig.mode === 'arcade' ? 4 : 3;
   const activeHint = isVersus
     ? selectStep === 'stage'
-      ? '阶段 ② 选择战斗场景：A/D 或 ←/→ 切换场景 · J / Enter / 小键盘1 确认出战 · ESC / Backspace 返回选人'
-      : '阶段 ① 角色选择：1P WASD选人 U换色 J/Enter锁定(K解锁) · 2P 方向键选人 4/;换色 1/,锁定(2/.解锁) · ESC 返回'
+      ? '阶段 ② 选择战斗场景：A/D / ←/→ / 手柄 切换场景 · J / Enter / 手柄 A 确认出战 · ESC / 手柄 B 返回选人'
+      : '阶段 ① 角色选择：1P WASD/手柄1 · 2P 方向键/手柄2 · X/Y(U/4)换色 · A(J/1)锁定 · B(K/2)解锁 · ESC 返回'
     : selectStep === 'p1'
-    ? `步骤 1/${totalSteps}：WASD 或 方向键 选择 1P 角色 · U / Tab 切换配色 · J / Enter 锁定 1P · ESC 返回标题`
+    ? `步骤 1/${totalSteps}：WASD / 方向键 / 手柄 选 1P 角色 · U / X·Y 切换配色 · J / A 锁定 1P · ESC / B 返回标题`
     : selectStep === 'p2'
-    ? `步骤 2/${totalSteps}：WASD 或 方向键 选择对手角色 · U / Tab 换配色 · J / Enter 锁定对手 · ESC 重选 1P`
+    ? `步骤 2/${totalSteps}：WASD / 方向键 / 手柄 选对手角色 · U / X·Y 换配色 · J / A 锁定对手 · ESC / B 重选 1P`
     : selectStep === 'stage'
-    ? `步骤 3/${totalSteps}：A/D 或 ←/→ 切换战斗场景 · J / Enter 确认 · ESC / Backspace 返回上一步`
-    : '步骤 4/4：A/D 或 ←/→ 选择 AI 难度 · J / Enter 立即出战 · ESC / Backspace 返回选场景';
+    ? `步骤 3/${totalSteps}：A/D / ←/→ / 手柄 切换场景 · J / Enter / A 确认 · ESC / B 返回上一步`
+    : '步骤 4/4：A/D / ←/→ / 手柄 选择 AI 难度 · J / Enter / A 立即出战 · ESC / B 返回选场景';
 
   const renderStatBar = (label: string, val: number, color: string) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5cqw', fontSize: '0.74cqw' }}>

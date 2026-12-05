@@ -92,6 +92,27 @@ interface SuperSpectacle {
   slashLines: { x1: number; y1: number; x2: number; y2: number; delay: number; width: number }[];
 }
 
+const MAX_PARTICLES = 160;
+const MAX_GLOW_CACHE_SIZE = 48;
+
+function bakeDustSprite(): HTMLCanvasElement {
+  const size = 64;
+  const half = size * 0.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const dctx = canvas.getContext('2d');
+  if (dctx) {
+    const g = dctx.createRadialGradient(half, half, 1, half, half, half);
+    g.addColorStop(0, 'rgba(226, 232, 248, 0.85)');
+    g.addColorStop(0.55, 'rgba(180, 195, 230, 0.35)');
+    g.addColorStop(1, 'rgba(140, 160, 210, 0)');
+    dctx.fillStyle = g;
+    dctx.fillRect(0, 0, size, size);
+  }
+  return canvas;
+}
+
 export class VFXManager {
   private slashes: SlashArcEffect[] = [];
   private beams: ThrustBeamEffect[] = [];
@@ -100,8 +121,51 @@ export class VFXManager {
   private cracks: GroundCrack[] = [];
   private guards: GuardBarrierEffect[] = [];
   private spectacles: SuperSpectacle[] = [];
+  private dustSprite: HTMLCanvasElement;
+  private glowSprites = new Map<string, HTMLCanvasElement>();
 
   impactFrameTimer = 0;
+
+  constructor() {
+    this.dustSprite = bakeDustSprite();
+  }
+
+  private getGlowSprite(color: string): HTMLCanvasElement {
+    const cached = this.glowSprites.get(color);
+    if (cached) {
+      this.glowSprites.delete(color);
+      this.glowSprites.set(color, cached);
+      return cached;
+    }
+
+    const size = 64;
+    const half = size * 0.5;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const gctx = canvas.getContext('2d');
+    if (gctx) {
+      const grad = gctx.createRadialGradient(half, half, 1, half, half, half);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.35)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      gctx.fillStyle = grad;
+      gctx.fillRect(0, 0, size, size);
+      gctx.globalCompositeOperation = 'source-in';
+      gctx.fillStyle = color;
+      gctx.fillRect(0, 0, size, size);
+      gctx.globalCompositeOperation = 'source-over';
+    }
+
+    if (this.glowSprites.size >= MAX_GLOW_CACHE_SIZE) {
+      const oldestKey = this.glowSprites.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.glowSprites.delete(oldestKey);
+      }
+    }
+    this.glowSprites.set(color, canvas);
+    return canvas;
+  }
 
   clear(): void {
     this.slashes = [];
@@ -614,6 +678,9 @@ export class VFXManager {
       }
       if (p.age >= p.maxAge) this.particles.splice(i, 1);
     }
+    if (this.particles.length > MAX_PARTICLES) {
+      this.particles.splice(0, this.particles.length - MAX_PARTICLES);
+    }
   }
 
   renderProjectiles(ctx: CanvasRenderingContext2D, projectiles: Projectile[]): void {
@@ -627,8 +694,10 @@ export class VFXManager {
       if (p.kind === 'sakura_wave') {
         const pulse = 1 + Math.sin(p.age * 0.45) * 0.08;
         ctx.scale(pulse, pulse);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 28;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(glow, -135, -115, 230, 230);
+        ctx.globalAlpha = 1;
 
         ctx.beginPath();
         ctx.arc(-18, 0, 82, -1.05, 1.05, false);
@@ -655,8 +724,10 @@ export class VFXManager {
       } else if (p.kind === 'ember_wave') {
         const pulse = 1 + Math.sin(p.age * 0.55) * 0.1;
         ctx.scale(pulse, pulse);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 32;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.58;
+        ctx.drawImage(glow, -135, -115, 240, 230);
+        ctx.globalAlpha = 1;
 
         const comet = ctx.createRadialGradient(12, 0, 6, -18, 0, 92);
         comet.addColorStop(0, '#fff7d6');
@@ -694,9 +765,10 @@ export class VFXManager {
           ctx.save();
           ctx.translate(p.x, p.y + p.height * 0.48);
           ctx.globalCompositeOperation = 'lighter';
+          const glow = this.getGlowSprite(p.color);
+          ctx.globalAlpha = 0.35 + 0.35 * warnT;
+          ctx.drawImage(glow, -p.width * 0.9, -46, p.width * 1.8, 92);
           ctx.strokeStyle = p.color;
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 18;
           ctx.lineWidth = 4;
           ctx.globalAlpha = 0.45 + 0.5 * warnT;
           ctx.beginPath();
@@ -717,14 +789,16 @@ export class VFXManager {
         const lifeT = activeAge / activeDur;
         const rise = Math.min(1, activeAge / 4.5);
         const fade = lifeT > 0.72 ? Math.max(0, 1 - (lifeT - 0.72) / 0.28) : 1;
-        ctx.globalAlpha = fade;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 32;
 
         const halfW = p.width * 0.5 * (1 - lifeT * 0.18);
         const colH = p.height * rise;
         const botY = p.height * 0.5;
         const topY = botY - colH;
+
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = fade * 0.55;
+        ctx.drawImage(glow, -halfW * 2.2, topY - 40, halfW * 4.4, colH + 80);
+        ctx.globalAlpha = fade;
 
         const g = ctx.createLinearGradient(0, botY, 0, topY);
         g.addColorStop(0, '#ff3b1f');
@@ -758,10 +832,11 @@ export class VFXManager {
         const lifeT = p.age / Math.max(1, p.maxAge);
         const fade = lifeT > 0.86 ? Math.max(0, 1 - (lifeT - 0.86) / 0.14) : 1;
         const pulse = 1 + Math.sin(p.age * 0.28) * 0.12;
-        ctx.globalAlpha = fade * (armed ? 0.96 : 0.62);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = armed ? 28 : 14;
         ctx.scale(pulse, pulse);
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = fade * (armed ? 0.55 : 0.28);
+        ctx.drawImage(glow, -92, -92, 184, 184);
+        ctx.globalAlpha = fade * (armed ? 0.96 : 0.62);
 
         ctx.rotate(p.age * 0.08);
         ctx.strokeStyle = armed ? p.color : '#94a3b8';
@@ -796,9 +871,10 @@ export class VFXManager {
           ctx.save();
           ctx.translate(p.x, p.y + p.height * 0.48);
           ctx.globalCompositeOperation = 'lighter';
+          const glow = this.getGlowSprite(p.color);
+          ctx.globalAlpha = 0.35 + 0.35 * warnT;
+          ctx.drawImage(glow, -p.width * 0.9, -46, p.width * 1.8, 92);
           ctx.strokeStyle = p.color;
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 18;
           ctx.lineWidth = 4;
           ctx.globalAlpha = 0.45 + 0.5 * warnT;
           ctx.beginPath();
@@ -812,14 +888,16 @@ export class VFXManager {
         const lifeT = activeAge / activeDur;
         const rise = Math.min(1, activeAge / 4.0);
         const fade = lifeT > 0.72 ? Math.max(0, 1 - (lifeT - 0.72) / 0.28) : 1;
-        ctx.globalAlpha = fade;
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 32;
 
         const halfW = p.width * 0.52;
         const colH = p.height * rise;
         const botY = p.height * 0.5;
         const topY = botY - colH;
+
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = fade * 0.55;
+        ctx.drawImage(glow, -halfW * 2.2, topY - 40, halfW * 4.4, colH + 80);
+        ctx.globalAlpha = fade;
 
         const ig = ctx.createLinearGradient(0, botY, 0, topY);
         ig.addColorStop(0, '#0284c7');
@@ -851,8 +929,9 @@ export class VFXManager {
       } else if (p.kind === 'holy_spear') {
         if (p.age < p.delayFrames) {
           const warnT = p.age / Math.max(1, p.delayFrames);
-          ctx.shadowColor = p.color;
-          ctx.shadowBlur = 24;
+          const glow = this.getGlowSprite(p.color);
+          ctx.globalAlpha = 0.35 + 0.4 * warnT;
+          ctx.drawImage(glow, -80, -80, 160, 160);
           ctx.strokeStyle = p.color;
           ctx.lineWidth = 4;
           ctx.globalAlpha = 0.45 + 0.55 * warnT;
@@ -870,8 +949,10 @@ export class VFXManager {
         }
         const ang = Math.atan2(p.vy, p.vx * p.facing);
         ctx.rotate(ang);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 28;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.52;
+        ctx.drawImage(glow, -165, -75, 280, 150);
+        ctx.globalAlpha = 1;
 
         const sg = ctx.createLinearGradient(-150, 0, 75, 0);
         sg.addColorStop(0, 'rgba(245, 158, 11, 0)');
@@ -899,8 +980,10 @@ export class VFXManager {
       } else if (p.kind === 'kunai_fan') {
         const ang = Math.atan2(p.vy, p.vx * p.facing);
         ctx.rotate(ang);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 22;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(glow, -115, -55, 200, 110);
+        ctx.globalAlpha = 1;
 
         const tail = ctx.createLinearGradient(-110, 0, 52, 0);
         tail.addColorStop(0, 'rgba(182, 76, 255, 0)');
@@ -924,8 +1007,10 @@ export class VFXManager {
         ctx.closePath();
         ctx.fill();
       } else if (p.kind === 'thunder_chakram') {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 28;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(glow, -105, -105, 210, 210);
+        ctx.globalAlpha = 1;
         ctx.rotate(p.age * 0.56);
 
         ctx.strokeStyle = p.color;
@@ -953,8 +1038,10 @@ export class VFXManager {
           ctx.restore();
         }
       } else if (p.kind === 'phantom_shuriken') {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 26;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(glow, -96, -96, 192, 192);
+        ctx.globalAlpha = 1;
         ctx.rotate(p.age * 0.42);
 
         ctx.strokeStyle = p.color;
@@ -984,8 +1071,10 @@ export class VFXManager {
           ctx.restore();
         }
       } else {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 28;
+        const glow = this.getGlowSprite(p.color);
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(glow, -145, -80, 260, 160);
+        ctx.globalAlpha = 1;
 
         const grad = ctx.createLinearGradient(-110, 0, 90, 0);
         grad.addColorStop(0, 'rgba(42,216,255,0)');
@@ -1023,7 +1112,7 @@ export class VFXManager {
   }
 
   renderEffects(ctx: CanvasRenderingContext2D): void {
-    // 0. Ground impact fissure cracks
+    // 0. Ground impact fissure cracks (batched per color)
     for (const c of this.cracks) {
       const alpha = 1 - Math.max(0, (c.age - 14) / Math.max(1, c.maxAge - 14));
       ctx.save();
@@ -1032,44 +1121,38 @@ export class VFXManager {
       ctx.strokeStyle = '#090b16';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
+      ctx.beginPath();
       for (const l of c.lines) {
-        ctx.beginPath();
         ctx.moveTo(l.dx1, l.dy1);
         ctx.lineTo(l.dx2, l.dy2);
-        ctx.stroke();
       }
+      ctx.stroke();
+
       ctx.strokeStyle = 'rgba(255, 212, 102, 0.35)';
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
       for (const l of c.lines) {
-        ctx.beginPath();
         ctx.moveTo(l.dx1, l.dy1 - 1);
         ctx.lineTo(l.dx2 * 0.65, l.dy2 - 1);
-        ctx.stroke();
       }
+      ctx.stroke();
       ctx.restore();
     }
 
-    // 1. Soft gradient wispy dust puffs (zero hard-edge circles!)
+    // 1. Soft gradient wispy dust puffs (pre-baked radial sprite)
+    ctx.save();
     for (const p of this.particles) {
       if (p.kind !== 'dust') continue;
       const t = 1 - p.age / p.maxAge;
-      ctx.save();
       ctx.globalAlpha = t * 0.52;
-      const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
-      g.addColorStop(0, 'rgba(226, 232, 248, 0.85)');
-      g.addColorStop(0.55, 'rgba(180, 195, 230, 0.35)');
-      g.addColorStop(1, 'rgba(140, 160, 210, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.drawImage(this.dustSprite, p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
     }
+    ctx.restore();
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
-    // 2. Progressive Sweeping Tapered Slash Arcs
+    // 2. Progressive Sweeping Tapered Slash Arcs (outer glow stroke + crisp stroke + white core)
     for (const s of this.slashes) {
       const progress = s.age / s.maxAge;
       const alpha = Math.sin((1 - progress) * Math.PI * 0.5);
@@ -1080,18 +1163,23 @@ export class VFXManager {
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.scale(s.facing, 1);
-      ctx.globalAlpha = alpha;
-      ctx.shadowColor = s.color;
-      ctx.shadowBlur = 22;
 
       const anticlockwise = s.endAngle < s.startAngle;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.thickness * (1 - progress * 0.5);
+      const baseW = s.thickness * (1 - progress * 0.5);
       ctx.lineCap = 'round';
+      ctx.strokeStyle = s.color;
+
+      ctx.globalAlpha = alpha * 0.26;
+      ctx.lineWidth = baseW * 2.2;
       ctx.beginPath();
       ctx.ellipse(0, 0, s.radiusX, s.radiusY, 0, curStart, curEnd, anticlockwise);
       ctx.stroke();
 
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.lineWidth = baseW;
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(3, s.thickness * 0.38 * (1 - progress * 0.35));
       ctx.beginPath();
@@ -1108,14 +1196,21 @@ export class VFXManager {
       ctx.translate(b.x, b.y);
       ctx.scale(b.facing, 1);
       ctx.rotate(b.angle);
-      ctx.globalAlpha = alpha;
-      ctx.shadowColor = b.color;
-      ctx.shadowBlur = 24;
 
       const curLen = b.length * (0.7 + 0.38 * Math.min(1, progress * 3.5));
       const curW = b.width * (1 - progress * 0.6);
 
       ctx.fillStyle = b.color;
+      ctx.globalAlpha = alpha * 0.26;
+      ctx.beginPath();
+      ctx.moveTo(curLen * 1.05, 0);
+      ctx.lineTo(0, -curW * 0.85);
+      ctx.lineTo(-42, 0);
+      ctx.lineTo(0, curW * 0.85);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.moveTo(curLen, 0);
       ctx.lineTo(0, -curW * 0.5);
@@ -1151,16 +1246,14 @@ export class VFXManager {
     // 4. Guard Hex Barriers
     for (const g of this.guards) {
       const t = 1 - g.age / g.maxAge;
+      const r = 68 + (1 - t) * 28;
       ctx.save();
       ctx.translate(g.x + g.facing * 55, g.y);
-      ctx.globalAlpha = t;
-      ctx.strokeStyle = '#8ef0ff';
-      ctx.fillStyle = 'rgba(80, 210, 255, 0.22)';
-      ctx.lineWidth = 5;
-      ctx.shadowColor = '#2ad8ff';
-      ctx.shadowBlur = 20;
+      const glow = this.getGlowSprite('#2ad8ff');
+      ctx.globalAlpha = t * 0.55;
+      ctx.drawImage(glow, -r * 1.25, -r * 1.25, r * 2.5, r * 2.5);
+
       ctx.beginPath();
-      const r = 68 + (1 - t) * 28;
       for (let i = 0; i < 6; i++) {
         const a = (Math.PI / 3) * i + Math.PI / 6;
         const px = Math.cos(a) * r * 0.72;
@@ -1169,6 +1262,16 @@ export class VFXManager {
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
+
+      ctx.strokeStyle = '#2ad8ff';
+      ctx.lineWidth = 12;
+      ctx.globalAlpha = t * 0.28;
+      ctx.stroke();
+
+      ctx.globalAlpha = t;
+      ctx.strokeStyle = '#8ef0ff';
+      ctx.fillStyle = 'rgba(80, 210, 255, 0.22)';
+      ctx.lineWidth = 5;
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -1182,13 +1285,16 @@ export class VFXManager {
       ctx.translate(r.x, r.y);
       ctx.rotate(r.rotation);
       ctx.scale(1, r.scaleY);
-      ctx.globalAlpha = 1 - t;
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = r.lineWidth * (1 - t * 0.7);
-      ctx.shadowColor = r.color;
-      ctx.shadowBlur = 18;
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, Math.PI * 2);
+
+      ctx.globalAlpha = (1 - t) * 0.26;
+      ctx.lineWidth = r.lineWidth * (1 - t * 0.7) * 2.3;
+      ctx.stroke();
+
+      ctx.globalAlpha = 1 - t;
+      ctx.lineWidth = r.lineWidth * (1 - t * 0.7);
       ctx.stroke();
       ctx.restore();
     }
@@ -1197,6 +1303,7 @@ export class VFXManager {
     for (const sp of this.spectacles) {
       ctx.save();
       const specKind = CHARACTERS[sp.charId].superSpectacle;
+      const glow = this.getGlowSprite(sp.color);
       if (specKind === 'astral_seal') {
         const t = sp.age / sp.maxAge;
         const alpha = t < 0.15 ? t / 0.15 : 1 - Math.max(0, (t - 0.65) / 0.35);
@@ -1204,24 +1311,24 @@ export class VFXManager {
         ctx.translate(sp.targetX, sp.targetY - 560);
         ctx.scale(1.3, 0.42);
         ctx.rotate(sp.age * 0.045);
-        ctx.globalAlpha = alpha * 0.92;
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.drawImage(glow, -280, -280, 560, 560);
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 24;
-        ctx.lineWidth = 6;
         ctx.beginPath();
         ctx.arc(0, 0, 230, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
+        ctx.moveTo(175, 0);
         ctx.arc(0, 0, 175, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
         for (let k = 0; k < 6; k++) {
           const a1 = (Math.PI * 2 * k) / 6;
           const a2 = (Math.PI * 2 * ((k + 2) % 6)) / 6;
           ctx.moveTo(Math.cos(a1) * 225, Math.sin(a1) * 225);
           ctx.lineTo(Math.cos(a2) * 225, Math.sin(a2) * 225);
         }
+        ctx.globalAlpha = alpha * 0.26;
+        ctx.lineWidth = 14;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.lineWidth = 6;
         ctx.stroke();
         ctx.restore();
       } else if (specKind === 'dragon_inferno') {
@@ -1229,13 +1336,16 @@ export class VFXManager {
         const alpha = t < 0.16 ? t / 0.16 : 1 - Math.max(0, (t - 0.58) / 0.42);
         ctx.save();
         ctx.translate(sp.targetX, sp.targetY - 190);
-        ctx.globalAlpha = alpha * 0.85;
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.drawImage(glow, -290, -290, 580, 580);
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 34;
-        ctx.lineWidth = 12;
         ctx.beginPath();
         ctx.ellipse(0, 165, 220 + t * 130, 48 + t * 24, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.lineWidth = 26;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.lineWidth = 12;
         ctx.stroke();
         for (let f = -2; f <= 2; f++) {
           ctx.fillStyle = f % 2 === 0 ? '#fde047' : sp.color;
@@ -1253,27 +1363,31 @@ export class VFXManager {
         ctx.save();
         ctx.translate(sp.targetX, sp.targetY - 220);
         ctx.rotate(-sp.age * 0.055);
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.drawImage(glow, -290, -290, 580, 580);
         ctx.globalAlpha = alpha * 0.88;
         ctx.fillStyle = 'rgba(10, 6, 28, 0.72)';
         ctx.beginPath();
         ctx.arc(0, 0, 210, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 30;
-        ctx.lineWidth = 8;
         ctx.beginPath();
         ctx.arc(0, 0, 225, 0, Math.PI * 2);
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.lineWidth = 18;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.lineWidth = 8;
         ctx.stroke();
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 4;
+        ctx.beginPath();
         for (let k = 0; k < 8; k++) {
           const a = (Math.PI * 2 * k) / 8;
-          ctx.beginPath();
           ctx.moveTo(Math.cos(a) * 165, Math.sin(a) * 165);
           ctx.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
-          ctx.stroke();
         }
+        ctx.stroke();
         ctx.restore();
       } else if (specKind === 'absolute_zero') {
         const t = sp.age / sp.maxAge;
@@ -1281,36 +1395,42 @@ export class VFXManager {
         ctx.save();
         ctx.translate(sp.targetX, sp.targetY - 220);
         ctx.rotate(sp.age * 0.045);
-        ctx.globalAlpha = alpha * 0.90;
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.drawImage(glow, -290, -290, 580, 580);
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 32;
-        ctx.lineWidth = 6;
         ctx.beginPath();
         ctx.arc(0, 0, 235, 0, Math.PI * 2);
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.lineWidth = 14;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.90;
+        ctx.lineWidth = 6;
         ctx.stroke();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 4;
+        ctx.beginPath();
         for (let k = 0; k < 6; k++) {
           const a = (Math.PI / 3) * k;
-          ctx.beginPath();
           ctx.moveTo(Math.cos(a) * 45, Math.sin(a) * 45);
           ctx.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
-          ctx.stroke();
         }
+        ctx.stroke();
         ctx.restore();
       } else if (specKind === 'valkyrie_judgment') {
         const t = sp.age / sp.maxAge;
         const alpha = t < 0.14 ? t / 0.14 : 1 - Math.max(0, (t - 0.60) / 0.40);
         ctx.save();
         ctx.translate(sp.targetX, sp.targetY - 250);
-        ctx.globalAlpha = alpha * 0.90;
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.drawImage(glow, -300, -440, 600, 600);
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 34;
-        ctx.lineWidth = 9;
         ctx.beginPath();
         ctx.arc(0, -140, 220, 0, Math.PI * 2);
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.lineWidth = 20;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.90;
+        ctx.lineWidth = 9;
         ctx.stroke();
         ctx.fillStyle = '#fef08a';
         for (const side of [-1, 1]) {
@@ -1327,13 +1447,16 @@ export class VFXManager {
         const alpha = t < 0.2 ? t / 0.2 : 1 - t;
         ctx.save();
         ctx.translate(sp.targetX, sp.targetY - 210);
-        ctx.globalAlpha = alpha * 0.72;
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.drawImage(glow, -320, -320, 640, 640);
         ctx.strokeStyle = sp.color;
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 32;
-        ctx.lineWidth = 10;
         ctx.beginPath();
         ctx.arc(0, 0, 240 + t * 80, 0, Math.PI * 2);
+        ctx.globalAlpha = alpha * 0.24;
+        ctx.lineWidth = 22;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.lineWidth = 10;
         ctx.stroke();
         ctx.restore();
       }
@@ -1342,41 +1465,45 @@ export class VFXManager {
         const localAge = sp.age - line.delay;
         if (localAge < 0 || localAge > 22) continue;
         const lt = localAge / 22;
+        const la = 1 - lt;
         ctx.save();
-        ctx.globalAlpha = 1 - lt;
         ctx.strokeStyle = sp.color;
-        ctx.lineWidth = line.width * (1 - lt * 0.65);
-        ctx.shadowColor = sp.color;
-        ctx.shadowBlur = 28;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(line.x1, line.y1);
         ctx.lineTo(line.x2, line.y2);
+
+        ctx.globalAlpha = la * 0.26;
+        ctx.lineWidth = line.width * (1 - lt * 0.65) * 2.1;
+        ctx.stroke();
+
+        ctx.globalAlpha = la;
+        ctx.lineWidth = line.width * (1 - lt * 0.65);
         ctx.stroke();
 
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(3, line.width * 0.34 * (1 - lt * 0.5));
-        ctx.beginPath();
-        ctx.moveTo(line.x1, line.y1);
-        ctx.lineTo(line.x2, line.y2);
         ctx.stroke();
         ctx.restore();
       }
       ctx.restore();
     }
 
-    // 7. Sparks, Petals, Crystals & Air-Dash Speed Streaks
+    // 7. Sparks, Petals, Crystals & Air-Dash Speed Streaks (pre-baked glow sprite + crisp core)
     for (const p of this.particles) {
       if (p.kind === 'dust') continue;
       const t = 1 - p.age / p.maxAge;
+      const glow = this.getGlowSprite(p.color);
+      const glowDiam = p.size * 2.1;
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
+      ctx.globalAlpha = t * 0.52;
+      ctx.drawImage(glow, -glowDiam * 0.5, -glowDiam * 0.5, glowDiam, glowDiam);
+
       ctx.globalAlpha = t;
       ctx.fillStyle = p.color;
       ctx.strokeStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 12;
 
       if (p.kind === 'streak') {
         ctx.lineWidth = 3.5;

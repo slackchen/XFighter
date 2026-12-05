@@ -13,6 +13,7 @@ import {
   SUPER_FLASH_FRAMES,
 } from './constants';
 import { Fighter, type LocomotionEvents } from './Fighter';
+import { gamepadManager } from './GamepadManager';
 import type { InputManager } from './InputManager';
 import { STAGES } from './StageData';
 import type {
@@ -472,6 +473,7 @@ export class CombatEngine {
         this.camera.addShake(16, 0, 1);
         this.audio.duckBgm(0.32, 2.2);
         this.audio.playSfx('super_flash', this.panForX(attacker.x), 1.0, 0);
+        gamepadManager.rumble('both', 0.65, 0.85, 220, this.config.mode !== 'versus');
         this.superCutin = {
           id: this.nextEntityId++,
           slot: attacker.slot,
@@ -853,6 +855,7 @@ export class CombatEngine {
       this.camera.addShake(move.strength === 'heavy' || move.strength === 'super' ? 8 : 4, attacker.facing, 0);
       this.vfx.spawnGuardSpark(defender.x, defender.y - 210, defender.facing, defender.accentColor);
       this.audio.playSfx('guard_block', this.panForX(contactX), 0.92);
+      gamepadManager.rumble(defender.slot, 0.16, 0.32, 65, this.config.mode !== 'versus');
       return;
     }
 
@@ -951,6 +954,20 @@ export class CombatEngine {
       effectiveStrength,
       attacker.accentColor
     );
+
+    const isSingle = this.config.mode !== 'versus';
+    if (isCounter || move.strength === 'heavy' || move.strength === 'super') {
+      if (isSingle) {
+        gamepadManager.rumble(1, 0.72, 0.82, 150, true);
+      } else {
+        gamepadManager.rumble(defender.slot, 0.72, 0.82, 150, false);
+        gamepadManager.rumble(attacker.slot, 0.28, 0.38, 85, false);
+      }
+    } else if (move.strength === 'medium') {
+      gamepadManager.rumble(isSingle ? 1 : defender.slot, 0.36, 0.48, 95, isSingle);
+    } else {
+      gamepadManager.rumble(isSingle ? 1 : defender.slot, 0.18, 0.3, 65, isSingle);
+    }
   }
 
   private resolveProjectileHits(defender: Fighter, defInput: ReturnType<InputManager['sample']>): void {
@@ -972,6 +989,7 @@ export class CombatEngine {
       const attacker = p.ownerSlot === 1 ? this.p1 : this.p2;
       const isBlocking = defender.canBlock(defInput);
 
+      const isSingle = this.config.mode !== 'versus';
       if (isBlocking) {
         defender.hp = Math.max(1, defender.hp - p.chipDamage);
         defender.state = defInput.down ? 'block_low' : 'block_high';
@@ -982,6 +1000,7 @@ export class CombatEngine {
         this.vfx.spawnGuardSpark(defender.x, defender.y - 210, defender.facing, defender.accentColor);
         this.audio.playSfx('guard_block', this.panForX(p.x), 0.9);
         this.camera.addShake(6, p.facing, 0);
+        gamepadManager.rumble(defender.slot, 0.16, 0.3, 65, isSingle);
       } else {
         defender.receivedComboCount++;
         const scale = Math.max(0.35, 1 - (defender.receivedComboCount - 1) * 0.08);
@@ -1019,6 +1038,7 @@ export class CombatEngine {
         this.vfx.spawnHitSpark(p.x, p.y, p.color, 'heavy', attacker.charId);
         this.vfx.spawnHitRecoilBurst(defender.x, defender.y - 240, p.facing, 'heavy', p.color);
         this.audio.playSfx('hit_heavy', this.panForX(p.x), 0.95);
+        gamepadManager.rumble(isSingle ? 1 : defender.slot, 0.48, 0.62, 110, isSingle);
       }
     }
     this.projectiles = this.projectiles.filter((p) => p.hitsRemaining > 0);
@@ -1035,6 +1055,7 @@ export class CombatEngine {
     this.audio.duckBgm(0.25, 2.5);
     this.audio.playSfx('ko_finish', 0, 1.0, 0);
     this.audio.playSfx('ann_ko', 0, 1.0, 0);
+    gamepadManager.rumble('both', 0.95, 1.0, 280, this.config.mode !== 'versus');
 
     if (this.p1.hp <= 0 && this.p2.hp <= 0) {
       this.winnerSlot = 0;
@@ -1093,6 +1114,15 @@ export class CombatEngine {
       this.enterVictoryPose(this.p2);
       this.announceSubtext = `${this.p2.profile.nameZh} 判定胜出`;
     }
+  }
+
+  getHudSignature(): string {
+    const p1Hurt =
+      this.p1.state === 'hitstun' || this.p1.state === 'knockdown' || this.p1.state === 'ko' ? 1 : 0;
+    const p2Hurt =
+      this.p2.state === 'hitstun' || this.p2.state === 'knockdown' || this.p2.state === 'ko' ? 1 : 0;
+    const timerSec = Math.ceil(this.timerFrames / 60);
+    return `${this.phase}|${this.roundNumber}|${timerSec}|${this.announceText}|${this.announceSubtext}|${this.winnerSlot}|${this.p1.comboCount}|${this.p2.comboCount}|${this.p1.hp}|${Math.round(this.p1.trailingHp * 2)}|${Math.round(this.p1.tension * 2)}|${this.p2.receivedComboCount}|${this.p2.receivedComboDamage}|${this.p1.roundsWon}|${p1Hurt}|${this.p2.hp}|${Math.round(this.p2.trailingHp * 2)}|${Math.round(this.p2.tension * 2)}|${this.p1.receivedComboCount}|${this.p1.receivedComboDamage}|${this.p2.roundsWon}|${p2Hurt}|${this.superCutin?.id ?? 0}|${this.p1Callout?.id ?? 0}|${this.p2Callout?.id ?? 0}`;
   }
 
   getHudSnapshot(): CombatHudSnapshot {

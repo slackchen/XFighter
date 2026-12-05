@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import { CHARACTERS } from '../engine/CharacterData';
+import { FighterRenderer } from '../engine/FighterRenderer';
 import { STAGES } from '../engine/StageData';
+import { StageRenderer } from '../engine/StageRenderer';
 import type { MatchConfig } from '../engine/types';
+import { useGamepadNav } from './useGamepad';
 
 interface VsSplashScreenProps {
   config: MatchConfig;
@@ -18,6 +21,7 @@ export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
   const p1Col = config.p1Palette === 2 ? p1.p2AccentColor : p1.accentColor;
   const p2Col = config.p2Palette === 2 ? p2.p2AccentColor : p2.accentColor;
   const doneRef = useRef(false);
+  const mountTimeRef = useRef(performance.now());
 
   const triggerComplete = useCallback(() => {
     if (doneRef.current) return;
@@ -26,8 +30,17 @@ export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
   }, [onComplete]);
 
   useEffect(() => {
+    StageRenderer.preload(config.stageId);
+    FighterRenderer.preload(
+      [config.p1Char, config.p2Char],
+      [
+        { charId: config.p1Char, palette: config.p1Palette },
+        { charId: config.p2Char, palette: config.p2Palette },
+      ]
+    );
     audioManager.playSfx('vs_clash', 0, 1.0, 0);
     const mountTime = performance.now();
+    mountTimeRef.current = mountTime;
     const t = setTimeout(triggerComplete, 2150);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,6 +65,15 @@ export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [triggerComplete]);
+
+  useGamepadNav((ev) => {
+    if (ev.repeat || performance.now() - mountTimeRef.current < 350) return;
+    if (ev.action === 'confirm' || ev.action === 'start' || ev.action === 'cancel') {
+      audioManager.playSfx('ui_confirm', 0, 0.75);
+      triggerComplete();
+      return true;
+    }
+  });
 
   return (
     <div
@@ -251,7 +273,7 @@ export function VsSplashScreen({ config, onComplete }: VsSplashScreenProps) {
           letterSpacing: '0.12em',
         }}
       >
-        按 J / Enter / Space 或点击跳过
+        按 J / Enter / Space / 手柄 A·START 或点击跳过
       </div>
     </div>
   );

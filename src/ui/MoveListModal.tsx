@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import { CHARACTER_ORDER, CHARACTERS } from '../engine/CharacterData';
 import type { AudioVolumes, CharacterId, MoveId } from '../engine/types';
+import { useGamepadNav } from './useGamepad';
 
 type FocusId =
   | 'resume'
@@ -248,6 +249,98 @@ export function MoveListModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [focusItems, focusId, onClose, onToggleHitboxDebug, onRematch, onReturnSelect, onReturnTitle, stepTab, stepVol]);
 
+  useGamepadNav((ev) => {
+    if (ev.action === 'cancel' || ev.action === 'start') {
+      if (!ev.repeat) {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        onClose();
+      }
+      return true;
+    }
+
+    if (ev.action === 'up') {
+      setFocusId((cur) => {
+        const idx = focusItems.indexOf(cur);
+        const nextIdx = (idx <= 0 ? focusItems.length : idx) - 1;
+        return focusItems[nextIdx];
+      });
+      audioManager.playSfx('ui_move', 0, 0.75);
+      return true;
+    }
+
+    if (ev.action === 'down') {
+      setFocusId((cur) => {
+        const idx = focusItems.indexOf(cur);
+        const nextIdx = idx < 0 ? 0 : (idx + 1) % focusItems.length;
+        return focusItems[nextIdx];
+      });
+      audioManager.playSfx('ui_move', 0, 0.75);
+      return true;
+    }
+
+    if (ev.action === 'tabPrev') {
+      stepTab(-1);
+      return true;
+    }
+
+    if (ev.action === 'tabNext') {
+      stepTab(1);
+      return true;
+    }
+
+    if (ev.action === 'pageUp') {
+      moveListRef.current?.scrollBy({ top: -200, behavior: 'smooth' });
+      return true;
+    }
+
+    if (ev.action === 'pageDown') {
+      moveListRef.current?.scrollBy({ top: 200, behavior: 'smooth' });
+      return true;
+    }
+
+    if (ev.action === 'left' || ev.action === 'right') {
+      const dir = ev.action === 'left' ? -1 : 1;
+      const volKey = VOLUME_FOCUS_MAP[focusId];
+      if (volKey) {
+        stepVol(volKey, dir * 0.05);
+      } else if (focusId === 'select' && onReturnTitle) {
+        setFocusId('title');
+        audioManager.playSfx('ui_move', 0, 0.75);
+      } else if (focusId === 'title' && onReturnSelect) {
+        setFocusId('select');
+        audioManager.playSfx('ui_move', 0, 0.75);
+      } else if (focusId === 'hitbox') {
+        if (!ev.repeat) {
+          audioManager.playSfx('ui_confirm', 0, 0.75);
+          onToggleHitboxDebug();
+        }
+      } else {
+        stepTab(dir);
+      }
+      return true;
+    }
+
+    if (ev.action === 'confirm' && !ev.repeat) {
+      if (focusId === 'resume') {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        onClose();
+      } else if (focusId === 'hitbox') {
+        audioManager.playSfx('ui_confirm', 0, 0.8);
+        onToggleHitboxDebug();
+      } else if (focusId === 'rematch' && onRematch) {
+        audioManager.playSfx('ui_confirm', 0, 0.9);
+        onRematch();
+      } else if (focusId === 'select' && onReturnSelect) {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        onReturnSelect();
+      } else if (focusId === 'title' && onReturnTitle) {
+        audioManager.playSfx('ui_cancel', 0, 0.8);
+        onReturnTitle();
+      }
+      return true;
+    }
+  }, true);
+
   return (
     <div
       style={{
@@ -335,7 +428,7 @@ export function MoveListModal({
                   fontWeight: 800,
                 }}
               >
-                [Q]
+                [Q / LB]
               </span>
               {CHARACTER_ORDER.map((cid) => {
                 const prof = CHARACTERS[cid];
@@ -384,7 +477,7 @@ export function MoveListModal({
                   fontWeight: 800,
                 }}
               >
-                [E]
+                [E / RB]
               </span>
             </div>
 
@@ -477,6 +570,7 @@ export function MoveListModal({
                 <div>• 必杀轻中重：支持角色专属搓招（详见左侧）及 J+U(轻) / U(中) / L+U(重)</div>
                 <div>• 按住「后方向键」防御，低段攻击需按「↓+后」蹲防</div>
                 <div>• 1P: WASD + J/K/L/U/I/O · 2P: 方向键 + 1~6 / ,./;'[</div>
+                <div>• 手柄：摇杆/十字键移动 · X/□轻 Y/△中 B/○重 A/×必杀 · RB/RT奥义 · LB/LT冲刺 · START暂停</div>
               </div>
 
               <button
@@ -652,7 +746,7 @@ export function MoveListModal({
             letterSpacing: '0.1em',
           }}
         >
-          W/S 或 ↑/↓ 选择 · A/D 或 ←/→ 调音量 / 切换 · Q/E 切换角色出招表 · PgUp/PgDn 翻页 · J/Enter 确认 · ESC 继续
+          W/S/↑/↓ 选择 · A/D/←/→ 调音量 · Q/E(LB/RB) 换角色 · PgUp/PgDn(LT/RT) 翻页 · J/A 确认 · ESC/B/START 继续
         </div>
       </div>
     </div>

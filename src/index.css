@@ -75,12 +75,12 @@ body,
 @keyframes pulseGlow {
   0%,
   100% {
-    opacity: 0.75;
-    filter: drop-shadow(0 0 12px rgba(255, 212, 102, 0.5));
+    opacity: 0.78;
+    scale: 1;
   }
   50% {
     opacity: 1;
-    filter: drop-shadow(0 0 28px rgba(255, 212, 102, 0.95));
+    scale: 1.015;
   }
 }
 
@@ -226,5 +226,7 @@ body,
 }
 
 .pulse-glow {
+  filter: drop-shadow(0 0 18px rgba(255, 212, 102, 0.75));
   animation: pulseGlow 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
 }

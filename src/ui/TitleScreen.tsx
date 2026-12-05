@@ -2,6 +2,7 @@ import { BookOpen, Cpu, Dumbbell, Swords, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { audioManager } from '../engine/AudioManager';
 import type { GameMode } from '../engine/types';
+import { useGamepadNav } from './useGamepad';
 
 interface TitleScreenProps {
   onSelectMode: (mode: GameMode) => void;
@@ -64,6 +65,19 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const astralSprite = document.createElement('canvas');
+    astralSprite.width = 32;
+    astralSprite.height = 32;
+    const actx = astralSprite.getContext('2d');
+    if (actx) {
+      const grad = actx.createRadialGradient(16, 16, 1, 16, 16, 15);
+      grad.addColorStop(0, 'rgba(200, 248, 255, 0.95)');
+      grad.addColorStop(0.35, 'rgba(85, 225, 255, 0.65)');
+      grad.addColorStop(1, 'rgba(42, 216, 255, 0)');
+      actx.fillStyle = grad;
+      actx.fillRect(0, 0, 32, 32);
+    }
+
     const particles = Array.from({ length: 58 }, (_, i) => ({
       x: Math.random() * 1920,
       y: Math.random() * 1080,
@@ -77,7 +91,11 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
 
     let raf = 0;
     const loop = () => {
+      ctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
       ctx.clearRect(0, 0, 1920, 1080);
+
+      // Pass 1: sakura petals (source-over)
+      ctx.fillStyle = 'rgba(255, 132, 175, 0.75)';
       for (const p of particles) {
         p.x += p.vx;
         p.y += p.vy;
@@ -87,26 +105,27 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
           p.x = Math.random() * 2100;
         }
         if (p.x < -40) p.x = 1960;
+        if (p.isAstral) continue;
 
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
-        if (p.isAstral) {
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = 'rgba(85, 225, 255, 0.78)';
-          ctx.shadowColor = '#2ad8ff';
-          ctx.shadowBlur = 12;
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size * 0.32, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = 'rgba(255, 132, 175, 0.75)';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.size, p.size * 0.48, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
+
+      // Pass 2: astral sparks (pre-baked radial glow sprite, zero shadowBlur)
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of particles) {
+        if (!p.isAstral) continue;
+        const drawDiam = p.size * 2.2;
+        ctx.drawImage(astralSprite, p.x - drawDiam * 0.5, p.y - drawDiam * 0.5, drawDiam, drawDiam);
+      }
+      ctx.restore();
+
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -171,6 +190,45 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  useGamepadNav((ev) => {
+    if (!unlocked) {
+      if (
+        ev.action === 'confirm' ||
+        ev.action === 'cancel' ||
+        ev.action === 'alt' ||
+        ev.action === 'start' ||
+        ev.action === 'select' ||
+        ev.action === 'tabPrev' ||
+        ev.action === 'tabNext'
+      ) {
+        activateUnlock();
+        return true;
+      }
+      return;
+    }
+
+    if (ev.action === 'down') {
+      setFocusIdx((i) => {
+        const next = (i + 1) % MENU_ITEMS.length;
+        audioManager.playSfx('ui_move', 0, 0.75);
+        return next;
+      });
+      return true;
+    }
+    if (ev.action === 'up') {
+      setFocusIdx((i) => {
+        const next = (i - 1 + MENU_ITEMS.length) % MENU_ITEMS.length;
+        audioManager.playSfx('ui_move', 0, 0.75);
+        return next;
+      });
+      return true;
+    }
+    if ((ev.action === 'confirm' || ev.action === 'start') && !ev.repeat) {
+      triggerMenuItem(focusIdx);
+      return true;
+    }
+  }, !disabled);
+
   return (
     <div
       onClick={!unlocked ? activateUnlock : undefined}
@@ -216,8 +274,8 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
       {/* Live Particles */}
       <canvas
         ref={canvasRef}
-        width={1920}
-        height={1080}
+        width={960}
+        height={540}
         style={{
           position: 'absolute',
           inset: 0,
@@ -475,7 +533,7 @@ export function TitleScreen({ onSelectMode, onOpenSettings, disabled = false }: 
           letterSpacing: '0.08em',
         }}
       >
-        W/S 或 ↑/↓ 选择模式 · J / Enter / Space 确认
+        W/S / ↑/↓ / 手柄方向 选择 · J / Enter / 手柄 A 确认
       </div>
     </div>
   );
