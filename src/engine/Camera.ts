@@ -105,4 +105,15 @@ export class Camera {
       y: (wy - this.y) * this.zoom + LOGICAL_HEIGHT * 0.5 + this.shakeOffsetY,
     };
   }
+
+  getViewBounds(): { left: number; right: number; top: number; bottom: number } {
+    const halfW = (LOGICAL_WIDTH * 0.5) / this.zoom;
+    const halfH = (LOGICAL_HEIGHT * 0.5) / this.zoom;
+    return {
+      left: this.x - halfW,
+      right: this.x + halfW,
+      top: this.y - halfH,
+      bottom: this.y + halfH,
+    };
+  }
 }

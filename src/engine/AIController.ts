@@ -122,6 +122,8 @@ export class AIController {
     const aiCfg = self.profile.aiProfile;
     const prefMin = aiCfg.preferredMin;
     const prefMax = aiCfg.preferredMax;
+    const selfHasProj = projectiles.some((p) => p.ownerSlot === self.slot && p.hitsRemaining > 0);
+    const canCast = (moveId: MoveId): boolean => self.canUseMove(moveId, selfHasProj);
 
     // 1. Track crowding inside preferred neutral band so AI avoids smothering the player
     if (dist < prefMin - 20 && !corneredBack) {
@@ -138,10 +140,13 @@ export class AIController {
       const canConfirm = self.moveHitConnected && (this.difficulty !== 'casual' || Math.random() < 0.45);
       if (canConfirm && this.comboStepCooldown <= 0) {
         const nextStep = this.queuedCombo.shift()!;
-        this.applyMoveButton(input, nextStep.move, facing, nextStep.tier ?? 'medium');
-        this.comboStepCooldown = 4;
-        this.clearLocoHold();
-        return input;
+        if (canCast(nextStep.move)) {
+          this.applyMoveButton(input, nextStep.move, facing, nextStep.tier ?? 'medium');
+          this.comboStepCooldown = 4;
+          this.clearLocoHold();
+          return input;
+        }
+        this.queuedCombo = [];
       }
     }
     if (this.comboStepCooldown > 0) this.comboStepCooldown--;
@@ -200,7 +205,7 @@ export class AIController {
       const antiAirProb = this.difficulty === 'master' ? 0.72 : this.difficulty === 'arcade' ? 0.45 : 0.20;
       if (Math.random() < antiAirProb) {
         const tier: SpecialTier = opponent.y < GROUND_Y - 310 ? 'heavy' : 'medium';
-        if (aiCfg.antiAirMove !== '2H') {
+        if (aiCfg.antiAirMove !== '2H' && canCast(aiCfg.antiAirMove)) {
           this.applyMoveButton(input, Math.random() < 0.65 ? aiCfg.antiAirMove : '2H', facing, tier);
         } else {
           this.applyMoveButton(input, '2H', facing, tier);
@@ -224,15 +229,15 @@ export class AIController {
       const whiffProb = this.difficulty === 'master' ? 0.65 : this.difficulty === 'arcade' ? 0.38 : 0.14;
       if (Math.random() < whiffProb) {
         const roll = Math.random();
-        if (roll < 0.45) {
+        if (roll < 0.45 || !canCast('special_3')) {
           this.applyMoveButton(input, '5M', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '5H' }, { move: 'special_3', tier: 'medium' }];
+            this.queuedCombo = canCast('special_3') ? [{ move: '5H' }, { move: 'special_3', tier: 'medium' }] : [{ move: '5H' }];
           }
         } else if (roll < 0.75) {
           this.applyMoveButton(input, '2M', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '2H' }, { move: 'special_2', tier: 'medium' }];
+            this.queuedCombo = canCast('special_2') ? [{ move: '2H' }, { move: 'special_2', tier: 'medium' }] : [{ move: '2H' }];
           }
         } else {
           this.applyMoveButton(input, 'special_3', facing, 'medium');
@@ -280,7 +285,14 @@ export class AIController {
         this.okiGoalTimer = 24 + Math.floor(Math.random() * 14);
       }
 
-      if (dist >= 300 && dist <= 470 && self.isGrounded && self.canAct() && this.decisionCooldown <= 0) {
+      if (
+        dist >= 300 &&
+        dist <= 470 &&
+        self.isGrounded &&
+        self.canAct() &&
+        this.decisionCooldown <= 0 &&
+        canCast('special_1')
+      ) {
         this.decisionCooldown = this.nextDecisionCooldown();
         if (Math.random() < 0.36 * reactionScale) {
           this.applyMoveButton(input, 'special_1', facing, 'light');
@@ -356,12 +368,18 @@ export class AIController {
 
       if (dist > prefMax + 40) {
         // Long / zoning range: maintain composure with projectiles & patient footsies
-        if (roll < 0.44 * (0.55 + reactionScale * 0.45)) {
+        if (roll < 0.44 * (0.55 + reactionScale * 0.45) && canCast('special_1')) {
           const projTier: SpecialTier = dist > 640 ? 'heavy' : 'medium';
           this.applyMoveButton(input, 'special_1', facing, projTier);
           this.clearLocoHold();
           return input;
-        } else if (aiCfg.zoningBias > 0.35 && dist < 720 && this.tactic === 'pressure' && roll < 0.56) {
+        } else if (
+          aiCfg.zoningBias > 0.35 &&
+          dist < 720 &&
+          this.tactic === 'pressure' &&
+          roll < 0.56 &&
+          canCast(aiCfg.pokeSpecial)
+        ) {
           this.applyMoveButton(input, aiCfg.pokeSpecial, facing, 'heavy');
           this.clearLocoHold();
           return input;
@@ -377,25 +395,29 @@ export class AIController {
         }
       } else if (dist >= prefMin - 50) {
         // Sweet-spot neutral footsies band
-        if (roll < 0.28) {
+        if (roll < 0.28 && canCast('special_1')) {
           this.applyMoveButton(input, 'special_1', facing, dist > prefMin + 60 ? 'medium' : 'light');
           this.clearLocoHold();
           return input;
         } else if (roll < 0.46) {
           this.applyMoveButton(input, '5M', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '5H' }, { move: aiCfg.pokeSpecial, tier: 'medium' }];
+            this.queuedCombo = canCast(aiCfg.pokeSpecial)
+              ? [{ move: '5H' }, { move: aiCfg.pokeSpecial, tier: 'medium' }]
+              : [{ move: '5H' }];
           }
           this.clearLocoHold();
           return input;
         } else if (roll < 0.58) {
           this.applyMoveButton(input, '2M', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '2H' }, { move: 'special_1', tier: 'heavy' }];
+            this.queuedCombo = canCast('special_1')
+              ? [{ move: '2H' }, { move: 'special_1', tier: 'heavy' }]
+              : [{ move: '2H' }];
           }
           this.clearLocoHold();
           return input;
-        } else if (this.tactic === 'pressure' && roll < 0.72) {
+        } else if (this.tactic === 'pressure' && roll < 0.72 && canCast(aiCfg.midSpecial)) {
           this.applyMoveButton(input, aiCfg.midSpecial, facing, 'medium');
           this.clearLocoHold();
           return input;
@@ -418,7 +440,7 @@ export class AIController {
           this.applyMoveButton(input, '5M', facing);
           this.clearLocoHold();
           return input;
-        } else if (roll < 0.82) {
+        } else if (roll < 0.82 || !canCast('special_1')) {
           this.applyMoveButton(input, '2M', facing);
           this.clearLocoHold();
           return input;
@@ -446,20 +468,26 @@ export class AIController {
             this.queuedCombo =
               self.tension >= MAX_TENSION
                 ? [{ move: '5M' }, { move: '5H' }, { move: 'super' }]
-                : [{ move: '5M' }, { move: '5H' }, { move: 'special_3', tier: 'light' }];
+                : canCast('special_3')
+                ? [{ move: '5M' }, { move: '5H' }, { move: 'special_3', tier: 'light' }]
+                : [{ move: '5M' }, { move: '5H' }];
           } else if (this.difficulty === 'arcade') {
-            this.queuedCombo = [{ move: '5M' }, { move: 'special_1', tier: 'light' }];
+            this.queuedCombo = canCast('special_1')
+              ? [{ move: '5M' }, { move: 'special_1', tier: 'light' }]
+              : [{ move: '5M' }, { move: '5H' }];
           }
           this.clearLocoHold();
           return input;
         } else if (roll < 0.80) {
           this.applyMoveButton(input, '2L', facing);
           if (this.difficulty !== 'casual') {
-            this.queuedCombo = [{ move: '2M' }, { move: 'special_2', tier: 'light' }];
+            this.queuedCombo = canCast('special_2')
+              ? [{ move: '2M' }, { move: 'special_2', tier: 'light' }]
+              : [{ move: '2M' }, { move: '2H' }];
           }
           this.clearLocoHold();
           return input;
-        } else if (roll < 0.90) {
+        } else if (roll < 0.90 || !canCast('special_2')) {
           this.applyMoveButton(input, '5H', facing);
           this.clearLocoHold();
           return input;

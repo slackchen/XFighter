@@ -346,8 +346,8 @@ export class CombatEngine {
     const prevMove1 = this.p1.currentMove?.id ?? '';
     const prevMove2 = this.p2.currentMove?.id ?? '';
 
-    const ev1 = this.p1.updateControl(in1, this.p2.x);
-    const ev2 = this.p2.updateControl(in2, this.p1.x);
+    const ev1 = this.p1.updateControl(in1, this.p2.x, this.hasActiveProjectile(1));
+    const ev2 = this.p2.updateControl(in2, this.p1.x, this.hasActiveProjectile(2));
     this.handleLocomotionEvents(this.p1, ev1);
     this.handleLocomotionEvents(this.p2, ev2);
 
@@ -719,7 +719,12 @@ export class CombatEngine {
     }
   }
 
+  private hasActiveProjectile(slot: 1 | 2): boolean {
+    return this.projectiles.some((p) => p.ownerSlot === slot && p.hitsRemaining > 0);
+  }
+
   private stepProjectiles(dt: number, silent = false): void {
+    const view = this.camera.getViewBounds();
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.age++;
@@ -754,7 +759,17 @@ export class CombatEngine {
         }
         p.hitsRemaining = 0;
       }
+      const margin = Math.max(96, p.width * 0.85);
+      const offLeft = p.x < view.left - margin;
+      const offRight = p.x > view.right + margin;
+      const offScreenX =
+        p.behavior === 'boomerang'
+          ? (offLeft && p.vx <= 0) || (offRight && p.vx >= 0)
+          : offLeft || offRight;
+      const offTop = p.behavior === 'linear' && p.y < view.top - 160;
       if (
+        offScreenX ||
+        offTop ||
         p.x < -120 ||
         p.x > STAGE_WIDTH + 120 ||
         p.y > GROUND_Y + 40 ||

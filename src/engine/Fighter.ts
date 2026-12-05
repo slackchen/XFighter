@@ -296,13 +296,23 @@ export class Fighter {
     };
   }
 
-  startMove(moveId: MoveId, tier: SpecialTier = 'medium'): boolean {
+  canUseMove(moveId: MoveId, hasActiveProjectile = false): boolean {
+    const baseMove = this.profile.moves[moveId];
+    if (!baseMove) return false;
+    if (baseMove.isSuper && this.tension < (baseMove.tensionCost ?? MAX_TENSION)) {
+      return false;
+    }
+    if (hasActiveProjectile && Boolean(baseMove.spawnProjectile) && !baseMove.isSuper) {
+      return false;
+    }
+    return true;
+  }
+
+  startMove(moveId: MoveId, tier: SpecialTier = 'medium', hasActiveProjectile = false): boolean {
+    if (!this.canUseMove(moveId, hasActiveProjectile)) return false;
     const baseMove = this.profile.moves[moveId];
     if (!baseMove) return false;
     const move = this.buildMoveForTier(baseMove, tier);
-    if (move.isSuper && this.tension < (move.tensionCost ?? MAX_TENSION)) {
-      return false;
-    }
     if (move.isSuper) {
       this.tension = Math.max(0, this.tension - (move.tensionCost ?? MAX_TENSION));
     }
@@ -337,19 +347,26 @@ export class Fighter {
     return true;
   }
 
-  resolveMoveInput(input: PlayerInputState): { moveId: MoveId; tier: SpecialTier } | null {
+  resolveMoveInput(input: PlayerInputState, hasActiveProjectile = false): { moveId: MoveId; tier: SpecialTier } | null {
     if (input.superPressed && this.tension >= MAX_TENSION && this.isGrounded) {
       return { moveId: 'super', tier: 'heavy' };
     }
 
     const shortcutTier: SpecialTier = input.heavyHeld ? 'heavy' : input.lightHeld ? 'light' : 'medium';
+    const tryMotion = (
+      triggered: boolean,
+      moveId: MoveId,
+      tier: SpecialTier
+    ): { moveId: MoveId; tier: SpecialTier } | null =>
+      triggered && this.canUseMove(moveId, hasActiveProjectile) ? { moveId, tier } : null;
 
     if (!this.isGrounded) {
       if (input.specialPressed) return { moveId: 'special_3', tier: shortcutTier };
       const anyAirAtk = input.lightPressed || input.mediumPressed || input.heavyPressed;
-      if (anyAirAtk && this.profile.inputStyle === 'paladin' && input.motion63214) {
+      if (anyAirAtk && this.profile.inputStyle === 'paladin') {
         const motionTier: SpecialTier = input.heavyPressed ? 'heavy' : input.mediumPressed ? 'medium' : 'light';
-        return { moveId: 'special_3', tier: motionTier };
+        const m = tryMotion(input.motion63214, 'special_3', motionTier);
+        if (m) return m;
       }
       if (input.heavyPressed) return { moveId: 'jH', tier: 'heavy' };
       if (input.mediumPressed) return { moveId: 'jM', tier: 'medium' };
@@ -367,27 +384,34 @@ export class Fighter {
     if (anyAttack) {
       const motionTier: SpecialTier = input.heavyPressed ? 'heavy' : input.mediumPressed ? 'medium' : 'light';
       const style = this.profile.inputStyle;
+      let motionMatch: { moveId: MoveId; tier: SpecialTier } | null = null;
       if (style === 'classic') {
-        if (input.motion623) return { moveId: 'special_2', tier: motionTier };
-        if (input.motion236) return { moveId: 'special_1', tier: motionTier };
-        if (input.motion214) return { moveId: 'special_3', tier: motionTier };
+        motionMatch =
+          tryMotion(input.motion623, 'special_2', motionTier) ??
+          tryMotion(input.motion236, 'special_1', motionTier) ??
+          tryMotion(input.motion214, 'special_3', motionTier);
       } else if (style === 'brawler') {
-        if (input.motion46Charge) return { moveId: 'special_2', tier: motionTier };
-        if (input.motion22) return { moveId: 'special_1', tier: motionTier };
-        if (input.motionRapidAttack || input.motion41236) return { moveId: 'special_3', tier: motionTier };
+        motionMatch =
+          tryMotion(input.motion46Charge, 'special_2', motionTier) ??
+          tryMotion(input.motion22, 'special_1', motionTier) ??
+          tryMotion(input.motionRapidAttack || input.motion41236, 'special_3', motionTier);
       } else if (style === 'shinobi') {
-        if (input.motion22) return { moveId: 'special_2', tier: motionTier };
-        if (input.motion66) return { moveId: 'special_1', tier: motionTier };
-        if (input.motion44) return { moveId: 'special_3', tier: motionTier };
+        motionMatch =
+          tryMotion(input.motion22, 'special_2', motionTier) ??
+          tryMotion(input.motion66, 'special_1', motionTier) ??
+          tryMotion(input.motion44, 'special_3', motionTier);
       } else if (style === 'frost_zone') {
-        if (input.motion28Charge) return { moveId: 'special_2', tier: motionTier };
-        if (input.motion46) return { moveId: 'special_1', tier: motionTier };
-        if (input.motion64) return { moveId: 'special_3', tier: motionTier };
+        motionMatch =
+          tryMotion(input.motion28Charge, 'special_2', motionTier) ??
+          tryMotion(input.motion46, 'special_1', motionTier) ??
+          tryMotion(input.motion64, 'special_3', motionTier);
       } else if (style === 'paladin') {
-        if (input.motion41236) return { moveId: 'special_2', tier: motionTier };
-        if (input.motion63214) return { moveId: 'special_3', tier: motionTier };
-        if (input.motion28) return { moveId: 'special_1', tier: motionTier };
+        motionMatch =
+          tryMotion(input.motion41236, 'special_2', motionTier) ??
+          tryMotion(input.motion63214, 'special_3', motionTier) ??
+          tryMotion(input.motion28, 'special_1', motionTier);
       }
+      if (motionMatch) return motionMatch;
     }
 
     if (input.down) {
@@ -583,7 +607,7 @@ export class Fighter {
     return `idle_${idleIdx}` as SpritePoseKey;
   }
 
-  updateControl(input: PlayerInputState, opponentX: number): LocomotionEvents {
+  updateControl(input: PlayerInputState, opponentX: number, hasActiveProjectile = false): LocomotionEvents {
     const events: LocomotionEvents = {};
 
     if (
@@ -597,9 +621,9 @@ export class Fighter {
 
     // Gatling / Special Canceling while in attack state
     if (this.state === 'attack' && this.currentMove && this.moveCanCancel) {
-      const requested = this.resolveMoveInput(input);
+      const requested = this.resolveMoveInput(input, hasActiveProjectile);
       if (requested && this.currentMove.cancelInto.includes(requested.moveId)) {
-        if (this.startMove(requested.moveId, requested.tier)) {
+        if (this.startMove(requested.moveId, requested.tier, hasActiveProjectile)) {
           return events;
         }
       }
@@ -607,8 +631,8 @@ export class Fighter {
 
     // Allow cancelling active air-dash into jL / jM / jH / special_3 while preserving momentum!
     if (this.state === 'air_dash' && this.stateFrame >= AIR_DASH_STARTUP_FRAMES + 2) {
-      const airMove = this.resolveMoveInput(input);
-      if (airMove && this.startMove(airMove.moveId, airMove.tier)) {
+      const airMove = this.resolveMoveInput(input, hasActiveProjectile);
+      if (airMove && this.startMove(airMove.moveId, airMove.tier, hasActiveProjectile)) {
         this.vx *= 0.78;
         return events;
       }
@@ -619,16 +643,16 @@ export class Fighter {
       (this.state === 'dash_fwd' || (this.state === 'dash_back' && this.stateFrame <= 5)) &&
       (input.lightPressed || input.mediumPressed || input.heavyPressed || input.specialPressed || input.superPressed)
     ) {
-      const dashMove = this.resolveMoveInput(input);
-      if (dashMove && this.startMove(dashMove.moveId, dashMove.tier)) {
+      const dashMove = this.resolveMoveInput(input, hasActiveProjectile);
+      if (dashMove && this.startMove(dashMove.moveId, dashMove.tier, hasActiveProjectile)) {
         return events;
       }
     }
 
     if (!this.canAct()) return events;
 
-    const req = this.resolveMoveInput(input);
-    if (req && this.startMove(req.moveId, req.tier)) {
+    const req = this.resolveMoveInput(input, hasActiveProjectile);
+    if (req && this.startMove(req.moveId, req.tier, hasActiveProjectile)) {
       return events;
     }
 
